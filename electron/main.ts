@@ -1,0 +1,257 @@
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, shell, Tray } from "electron";
+import path from "path";
+import fs from "fs";
+import { randomUUID } from "crypto";
+import { DittoDatabase } from "./database";
+
+let window: BrowserWindow | null = null;
+let tray: Tray | null = null;
+let database: DittoDatabase;
+let isQuitting = false;
+const externalDrafts = new Map<string, unknown>();
+
+// Monochrome 36×36 PNG rendered at 2× for a crisp 18×18 macOS Menu Bar template image.
+const trayPngBase64 = "iVBORw0KGgoAAAANSUhEUgAAACQAAAAkCAYAAADhAJiYAAAAcUlEQVR4nO3U2wkAIAwDQPdfWjcQzKNUTcBPyyGpYyTaTPC0QFhwagyFcmEglPq56XmuUr4Bsq4sMv8qkGKrAioFKRLQ36B2pQ4IunCYgP4GnRb4TdDuEguC6+DqkQzEwiTzmF+Z7Vk5ikorjAqXyLIA77XeMJJGBQoAAAAASUVORK5CYII=";
+
+function updateAppSwitcherVisibility() {
+  const visibleWindows = BrowserWindow.getAllWindows().filter(browserWindow => !browserWindow.isDestroyed() && browserWindow.isVisible());
+  if (process.platform === "darwin") {
+    if (visibleWindows.length > 0) void app.dock.show();
+    else app.dock.hide();
+  } else {
+    for (const browserWindow of visibleWindows) browserWindow.setSkipTaskbar(false);
+  }
+}
+
+function trackWindowVisibility(browserWindow: BrowserWindow) {
+  browserWindow.on("show", updateAppSwitcherVisibility);
+  browserWindow.on("hide", updateAppSwitcherVisibility);
+  browserWindow.on("closed", updateAppSwitcherVisibility);
+}
+
+function showWindow() {
+  if (!window) return;
+  window.show();
+  window.focus();
+  updateAppSwitcherVisibility();
+}
+
+function createWindow() {
+  window = new BrowserWindow({
+    width: 1100,
+    height: 760,
+    minWidth: 820,
+    minHeight: 600,
+    show: false,
+    title: "Ditto",
+    backgroundColor: "#f6f5f2",
+    webPreferences: {
+      preload: path.join(__dirname, "preload.js"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+    },
+  });
+  trackWindowVisibility(window);
+  window.removeMenu();
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^(https?:|mailto:)/.test(url)) void shell.openExternal(url);
+    return { action: "deny" };
+  });
+  window.on("close", (event) => {
+    if (!isQuitting) {
+      event.preventDefault();
+      window?.hide();
+    }
+  });
+  const devUrl = process.env.VITE_DEV_SERVER_URL;
+  if (devUrl) void window.loadURL(devUrl);
+  else void window.loadFile(path.join(__dirname, "../dist/index.html"));
+  window.once("ready-to-show", showWindow);
+}
+
+function createNoteWindow(noteId: string | null, draft?: unknown) {
+  const draftToken = draft ? randomUUID() : null;
+  if (draftToken) externalDrafts.set(draftToken, draft);
+  const noteWindow = new BrowserWindow({
+    width: 720,
+    height: 820,
+    minWidth: 560,
+    minHeight: 620,
+    show: false,
+    title: noteId ? "Redigera anteckning · Ditto" : "Ny anteckning · Ditto",
+    backgroundColor: "#161521",
+    webPreferences: {
+      preload: path.join(__dirname, "preload.js"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+    },
+  });
+  trackWindowVisibility(noteWindow);
+  noteWindow.removeMenu();
+  noteWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^(https?:|mailto:)/.test(url)) void shell.openExternal(url);
+    return { action: "deny" };
+  });
+  const query = `external=1${noteId ? `&noteId=${encodeURIComponent(noteId)}` : ""}${draftToken ? `&draftToken=${encodeURIComponent(draftToken)}` : ""}`;
+  const devUrl = process.env.VITE_DEV_SERVER_URL;
+  if (devUrl) void noteWindow.loadURL(`${devUrl}?${query}`);
+  else {
+    const fileQuery: Record<string, string> = { external: "1" };
+    if (noteId) fileQuery.noteId = noteId;
+    if (draftToken) fileQuery.draftToken = draftToken;
+    void noteWindow.loadFile(path.join(__dirname, "../dist/index.html"), { query: fileQuery });
+  }
+  noteWindow.once("ready-to-show", () => {
+    noteWindow.show();
+    noteWindow.focus();
+    updateAppSwitcherVisibility();
+  });
+  noteWindow.once("closed", () => { if (draftToken) externalDrafts.delete(draftToken); });
+}
+
+function announceNotesChanged() {
+  for (const browserWindow of BrowserWindow.getAllWindows()) browserWindow.webContents.send("notes:changed");
+}
+
+function getAppInfo() {
+  try {
+    const metadata = JSON.parse(fs.readFileSync(path.join(app.getAppPath(), "package.json"), "utf8"));
+    const buildNumber = metadata.buildNumber ?? metadata.build?.extraMetadata?.buildNumber ?? metadata.build?.buildVersion ?? "0";
+    return { version: app.getVersion(), buildNumber: String(buildNumber) };
+  } catch {
+    return { version: app.getVersion(), buildNumber: "0" };
+  }
+}
+
+function createTray() {
+  const icon = nativeImage.createFromBuffer(Buffer.from(trayPngBase64, "base64"), { scaleFactor: 2 });
+  if (icon.isEmpty()) throw new Error("Menu Bar-ikonen kunde inte skapas");
+  if (process.platform === "darwin") icon.setTemplateImage(true);
+  tray = new Tray(icon);
+  tray.setToolTip("Ditto");
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: "Ny anteckning", accelerator: "CommandOrControl+N", click: () => createNoteWindow(null, { title: "", bodyHtml: "", dueAt: null, context: null, contactPeople: [], parentId: null, draftStartedAt: new Date().toISOString() }) },
+    { label: "Öppna Ditto", click: showWindow },
+    { type: "separator" },
+    { label: "Avsluta", click: () => { isQuitting = true; app.quit(); } },
+  ]));
+  tray.on("click", showWindow);
+}
+
+function registerIpc() {
+  ipcMain.handle("app:get-info", () => getAppInfo());
+  ipcMain.handle("notes:list", (_event, search = "", scope = "all", status = "all", exact = false) => database.list(search, scope, status, exact));
+  ipcMain.handle("notes:people", (_event, scope) => database.listPeople(scope));
+  ipcMain.handle("sections:list", () => database.listSections());
+  ipcMain.handle("sections:create", (_event, name) => {
+    const section = database.createSection(name);
+    announceNotesChanged();
+    return section;
+  });
+  ipcMain.handle("sections:rename", (_event, id, name) => {
+    const section = database.renameSection(id, name);
+    announceNotesChanged();
+    return section;
+  });
+  ipcMain.handle("sections:reorder", (_event, ids) => {
+    const sections = database.reorderSections(ids);
+    announceNotesChanged();
+    return sections;
+  });
+  ipcMain.handle("sections:delete", (_event, id) => {
+    const result = database.deleteSection(id);
+    announceNotesChanged();
+    return result;
+  });
+  ipcMain.handle("notes:get", (_event, id) => database.get(id));
+  ipcMain.handle("notes:save", (_event, input) => {
+    const note = database.save(input);
+    announceNotesChanged();
+    return note;
+  });
+  ipcMain.handle("notes:toggle", (_event, id) => database.toggle(id));
+  ipcMain.handle("notes:open-descendant-count", (_event, id) => database.openDescendantCount(id));
+  ipcMain.handle("notes:complete", (_event, id, includeDescendants) => {
+    const result = database.complete(id, includeDescendants);
+    announceNotesChanged();
+    return result;
+  });
+  ipcMain.handle("notes:toggle-flag", (_event, id) => database.toggleFlag(id));
+  ipcMain.handle("notes:promote", (_event, id) => {
+    const note = database.promote(id);
+    announceNotesChanged();
+    return note;
+  });
+  ipcMain.handle("notes:completed-cleanup-counts", () => database.completedCleanupCounts());
+  ipcMain.handle("notes:delete-completed", (_event, olderThanDays) => {
+    const result = database.deleteCompleted(olderThanDays);
+    announceNotesChanged();
+    return result;
+  });
+  ipcMain.handle("notes:deleted-count", () => database.deletedCount());
+  ipcMain.handle("notes:purge-deleted", () => {
+    const result = database.purgeDeleted();
+    announceNotesChanged();
+    return result;
+  });
+  ipcMain.handle("notes:delete", (_event, id) => database.remove(id));
+  ipcMain.handle("notes:events", (_event, id) => database.events(id));
+  ipcMain.handle("comments:list", (_event, noteId) => database.listComments(noteId));
+  ipcMain.handle("comments:add", (_event, noteId, bodyHtml) => {
+    const comment = database.addComment(noteId, bodyHtml);
+    announceNotesChanged();
+    return comment;
+  });
+  ipcMain.handle("comments:update", (_event, id, bodyHtml) => {
+    const comment = database.updateComment(id, bodyHtml);
+    announceNotesChanged();
+    return comment;
+  });
+  ipcMain.handle("comments:delete", (_event, id) => {
+    const result = database.deleteComment(id);
+    announceNotesChanged();
+    return result;
+  });
+  ipcMain.handle("window:hide", () => window?.hide());
+  ipcMain.handle("window:close", (event) => BrowserWindow.fromWebContents(event.sender)?.close());
+  ipcMain.handle("note:open-window", (_event, id, draft) => createNoteWindow(id, draft));
+  ipcMain.handle("note:take-window-draft", (_event, token) => {
+    return externalDrafts.get(token) ?? null;
+  });
+  ipcMain.handle("data:export", async () => {
+    const result = await dialog.showSaveDialog(window!, {
+      title: "Exportera Ditto-data",
+      defaultPath: `ditto-backup-${new Date().toISOString().slice(0, 10)}.json`,
+      filters: [{ name: "Ditto-backup", extensions: ["json"] }],
+    });
+    if (result.canceled || !result.filePath) return { canceled: true };
+    fs.writeFileSync(result.filePath, JSON.stringify(database.exportData(), null, 2), "utf8");
+    return { canceled: false, path: result.filePath };
+  });
+  ipcMain.handle("data:import", async (_event, replace: boolean) => {
+    const result = await dialog.showOpenDialog(window!, {
+      title: "Importera Ditto-data",
+      properties: ["openFile"],
+      filters: [{ name: "Ditto-backup", extensions: ["json"] }],
+    });
+    if (result.canceled || !result.filePaths[0]) return { canceled: true };
+    const payload = JSON.parse(fs.readFileSync(result.filePaths[0], "utf8"));
+    database.importData(payload, replace);
+    return { canceled: false };
+  });
+}
+
+app.whenReady().then(() => {
+  database = new DittoDatabase(path.join(app.getPath("userData"), "ditto.sqlite"));
+  registerIpc();
+  if (process.platform === "darwin") app.dock.hide();
+  createWindow();
+  createTray();
+  globalShortcut.register("Alt+Space", showWindow);
+});
+
+app.on("activate", showWindow);
+app.on("window-all-closed", () => { /* Ditto fortsätter i Menu Bar/System Tray. */ });
+app.on("will-quit", () => globalShortcut.unregisterAll());

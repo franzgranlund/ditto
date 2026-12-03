@@ -1,0 +1,185 @@
+<div id="ditto-followup-colors" class="viz-carousel viz-dotted-background" aria-label="Färgalternativ för Följ upp med" data-previous-label="Föregående" data-next-label="Nästa">
+  <style>
+    #ditto-followup-colors {
+      font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+    }
+    #ditto-followup-colors .variant-stage {
+      min-height: 430px;
+      padding: 18px;
+    }
+    #ditto-followup-colors .variant-title {
+      margin: 0 0 5px;
+      color: light-dark(#20202c, #f3f1fa);
+      font-size: 15px;
+      font-weight: 500;
+    }
+    #ditto-followup-colors .variant-subtitle {
+      margin: 0 0 16px;
+      color: light-dark(#6b6c79, #aaa7b5);
+      font-size: 12px;
+    }
+    #ditto-followup-colors .theme-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 11px;
+    }
+    #ditto-followup-colors .theme-preview {
+      --paper: #fff;
+      --ink: #172033;
+      --muted: #667085;
+      --line: #e2e8f0;
+      --accent: #2563eb;
+      --accent-wash: #eff6ff;
+      --follow: #0f766e;
+      --follow-wash: #ccfbf1;
+      min-width: 0;
+      padding: 14px;
+      border: 1px solid var(--line);
+      border-radius: 11px;
+      background: var(--paper);
+      color: var(--ink);
+    }
+    #ditto-followup-colors .theme-preview.sage {
+      --paper: #fff;
+      --ink: #1d2b27;
+      --muted: #65736d;
+      --line: #dde6e0;
+      --accent: #16856b;
+      --accent-wash: #e7f5f0;
+    }
+    #ditto-followup-colors .theme-preview.coral {
+      --paper: #fff;
+      --ink: #2d2523;
+      --muted: #796d68;
+      --line: #e8dfd9;
+      --accent: #e45745;
+      --accent-wash: #fff0ec;
+    }
+    #ditto-followup-colors .theme-preview.midnight {
+      --paper: #211f30;
+      --ink: #f4f2ff;
+      --muted: #aaa5ba;
+      --line: #403c55;
+      --accent: #a78bfa;
+      --accent-wash: #2c2741;
+    }
+    #ditto-followup-colors .theme-name {
+      display: block;
+      margin-bottom: 12px;
+      color: var(--muted);
+      font-size: 11px;
+      font-weight: 500;
+    }
+    #ditto-followup-colors .note-title {
+      margin: 0 0 11px;
+      color: var(--ink);
+      font-size: 13px;
+      font-weight: 500;
+    }
+    #ditto-followup-colors .meta-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+    #ditto-followup-colors .meta-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      color: var(--muted);
+      font-size: 11px;
+    }
+    #ditto-followup-colors .meta-item i,
+    #ditto-followup-colors .meta-item svg {
+      width: 14px;
+      height: 14px;
+    }
+    #ditto-followup-colors .person {
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--accent-wash);
+      color: var(--accent);
+    }
+    #ditto-followup-colors .followup {
+      color: var(--follow);
+    }
+    #ditto-followup-colors .followup .person {
+      background: var(--follow-wash);
+      color: var(--follow);
+    }
+    #ditto-followup-colors [data-variant="Temaanpassad"] .sage {
+      --follow: #4f46e5;
+      --follow-wash: #eef2ff;
+    }
+    #ditto-followup-colors [data-variant="Temaanpassad"] .coral {
+      --follow: #2563eb;
+      --follow-wash: #eff6ff;
+    }
+    #ditto-followup-colors [data-variant="Temaanpassad"] .midnight {
+      --follow: #22d3ee;
+      --follow-wash: #12333d;
+    }
+    #ditto-followup-colors [data-variant="Konsekvent turkos"] .theme-preview {
+      --follow: #0f766e;
+      --follow-wash: #ccfbf1;
+    }
+    #ditto-followup-colors [data-variant="Konsekvent turkos"] .midnight {
+      --follow: #2dd4bf;
+      --follow-wash: #123832;
+    }
+    #ditto-followup-colors [data-variant="Varm bärnsten"] .theme-preview {
+      --follow: #b45309;
+      --follow-wash: #fef3c7;
+    }
+    #ditto-followup-colors [data-variant="Varm bärnsten"] .midnight {
+      --follow: #fbbf24;
+      --follow-wash: #3d3015;
+    }
+    @media (max-width: 480px) {
+      #ditto-followup-colors .variant-stage { min-height: 500px; padding: 12px; }
+      #ditto-followup-colors .theme-grid { grid-template-columns: 1fr; gap: 8px; }
+      #ditto-followup-colors .theme-preview { padding: 11px; }
+      #ditto-followup-colors .theme-name { margin-bottom: 7px; }
+      #ditto-followup-colors .note-title { margin-bottom: 7px; }
+    }
+  </style>
+
+  <section data-variant="Temaanpassad" aria-label="Temaanpassade kompletterande färger">
+    <div class="variant-stage">
+      <h2 class="variant-title">Temaanpassad kontrast</h2>
+      <p class="variant-subtitle">En kompletterande färg väljs för varje tema så att Följ upp med alltid skiljer sig tydligt från Sammanhang.</p>
+      <div class="theme-grid">
+        <article class="theme-preview arctic"><span class="theme-name">Arctic Blue</span><h3 class="note-title">Förbered kundmötet</h3><div class="meta-row"><span class="meta-item"><i data-lucide="message-square" aria-hidden="true"></i>Teams-samtal <span class="person">Erik</span></span><span class="meta-item followup"><i data-lucide="users" aria-hidden="true"></i><span class="person">Anna</span></span></div></article>
+        <article class="theme-preview sage"><span class="theme-name">Modern Sage</span><h3 class="note-title">Förbered kundmötet</h3><div class="meta-row"><span class="meta-item"><i data-lucide="message-square" aria-hidden="true"></i>Teams-samtal <span class="person">Erik</span></span><span class="meta-item followup"><i data-lucide="users" aria-hidden="true"></i><span class="person">Anna</span></span></div></article>
+        <article class="theme-preview coral"><span class="theme-name">Warm Coral</span><h3 class="note-title">Förbered kundmötet</h3><div class="meta-row"><span class="meta-item"><i data-lucide="message-square" aria-hidden="true"></i>Teams-samtal <span class="person">Erik</span></span><span class="meta-item followup"><i data-lucide="users" aria-hidden="true"></i><span class="person">Anna</span></span></div></article>
+        <article class="theme-preview midnight"><span class="theme-name">Midnight Violet</span><h3 class="note-title">Förbered kundmötet</h3><div class="meta-row"><span class="meta-item"><i data-lucide="message-square" aria-hidden="true"></i>Teams-samtal <span class="person">Erik</span></span><span class="meta-item followup"><i data-lucide="users" aria-hidden="true"></i><span class="person">Anna</span></span></div></article>
+      </div>
+    </div>
+  </section>
+
+  <section data-variant="Konsekvent turkos" aria-label="Konsekvent turkos färg" hidden>
+    <div class="variant-stage">
+      <h2 class="variant-title">Konsekvent turkos</h2>
+      <p class="variant-subtitle">Samma semantiska färg i alla teman. Enkelt att lära sig och lugnt i uttrycket.</p>
+      <div class="theme-grid">
+        <article class="theme-preview arctic"><span class="theme-name">Arctic Blue</span><h3 class="note-title">Förbered kundmötet</h3><div class="meta-row"><span class="meta-item"><i data-lucide="message-square" aria-hidden="true"></i>Teams-samtal <span class="person">Erik</span></span><span class="meta-item followup"><i data-lucide="users" aria-hidden="true"></i><span class="person">Anna</span></span></div></article>
+        <article class="theme-preview sage"><span class="theme-name">Modern Sage</span><h3 class="note-title">Förbered kundmötet</h3><div class="meta-row"><span class="meta-item"><i data-lucide="message-square" aria-hidden="true"></i>Teams-samtal <span class="person">Erik</span></span><span class="meta-item followup"><i data-lucide="users" aria-hidden="true"></i><span class="person">Anna</span></span></div></article>
+        <article class="theme-preview coral"><span class="theme-name">Warm Coral</span><h3 class="note-title">Förbered kundmötet</h3><div class="meta-row"><span class="meta-item"><i data-lucide="message-square" aria-hidden="true"></i>Teams-samtal <span class="person">Erik</span></span><span class="meta-item followup"><i data-lucide="users" aria-hidden="true"></i><span class="person">Anna</span></span></div></article>
+        <article class="theme-preview midnight"><span class="theme-name">Midnight Violet</span><h3 class="note-title">Förbered kundmötet</h3><div class="meta-row"><span class="meta-item"><i data-lucide="message-square" aria-hidden="true"></i>Teams-samtal <span class="person">Erik</span></span><span class="meta-item followup"><i data-lucide="users" aria-hidden="true"></i><span class="person">Anna</span></span></div></article>
+      </div>
+    </div>
+  </section>
+
+  <section data-variant="Varm bärnsten" aria-label="Varm bärnstensfärg" hidden>
+    <div class="variant-stage">
+      <h2 class="variant-title">Varm bärnsten</h2>
+      <p class="variant-subtitle">Ger Följ upp med en tydlig handlingssignal utan att använda rött, som bör reserveras för förseningar och fel.</p>
+      <div class="theme-grid">
+        <article class="theme-preview arctic"><span class="theme-name">Arctic Blue</span><h3 class="note-title">Förbered kundmötet</h3><div class="meta-row"><span class="meta-item"><i data-lucide="message-square" aria-hidden="true"></i>Teams-samtal <span class="person">Erik</span></span><span class="meta-item followup"><i data-lucide="users" aria-hidden="true"></i><span class="person">Anna</span></span></div></article>
+        <article class="theme-preview sage"><span class="theme-name">Modern Sage</span><h3 class="note-title">Förbered kundmötet</h3><div class="meta-row"><span class="meta-item"><i data-lucide="message-square" aria-hidden="true"></i>Teams-samtal <span class="person">Erik</span></span><span class="meta-item followup"><i data-lucide="users" aria-hidden="true"></i><span class="person">Anna</span></span></div></article>
+        <article class="theme-preview coral"><span class="theme-name">Warm Coral</span><h3 class="note-title">Förbered kundmötet</h3><div class="meta-row"><span class="meta-item"><i data-lucide="message-square" aria-hidden="true"></i>Teams-samtal <span class="person">Erik</span></span><span class="meta-item followup"><i data-lucide="users" aria-hidden="true"></i><span class="person">Anna</span></span></div></article>
+        <article class="theme-preview midnight"><span class="theme-name">Midnight Violet</span><h3 class="note-title">Förbered kundmötet</h3><div class="meta-row"><span class="meta-item"><i data-lucide="message-square" aria-hidden="true"></i>Teams-samtal <span class="person">Erik</span></span><span class="meta-item followup"><i data-lucide="users" aria-hidden="true"></i><span class="person">Anna</span></span></div></article>
+      </div>
+    </div>
+  </section>
+</div>
