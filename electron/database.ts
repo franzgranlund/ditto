@@ -168,6 +168,7 @@ export class DittoDatabase {
       flagged: Boolean(row.is_flagged),
       dueAt: row.due_at,
       completedAt: row.completed_at,
+      deletedAt: row.deleted_at,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
       context: context ? {
@@ -291,11 +292,15 @@ export class DittoDatabase {
   }
 
   listPeople(scope: string) {
-    const rows = scope === "context-people"
-      ? this.db.prepare(`SELECT DISTINCT cp.name FROM context_people cp JOIN contexts c ON c.id=cp.context_id JOIN notes n ON n.id=c.note_id
-          WHERE n.deleted_at IS NULL ORDER BY cp.name COLLATE NOCASE`).all() as { name: string }[]
-      : this.db.prepare(`SELECT DISTINCT nc.name FROM note_contacts nc JOIN notes n ON n.id=nc.note_id
-          WHERE n.deleted_at IS NULL ORDER BY nc.name COLLATE NOCASE`).all() as { name: string }[];
+    const source = scope === "context-people"
+      ? `SELECT cp.name FROM context_people cp JOIN contexts c ON c.id=cp.context_id JOIN notes n ON n.id=c.note_id WHERE n.deleted_at IS NULL`
+      : scope === "contact-people"
+        ? `SELECT nc.name FROM note_contacts nc JOIN notes n ON n.id=nc.note_id WHERE n.deleted_at IS NULL`
+        : `SELECT nc.name FROM note_contacts nc JOIN notes n ON n.id=nc.note_id WHERE n.deleted_at IS NULL
+           UNION ALL
+           SELECT cp.name FROM context_people cp JOIN contexts c ON c.id=cp.context_id JOIN notes n ON n.id=c.note_id WHERE n.deleted_at IS NULL`;
+    const rows = this.db.prepare(`SELECT MIN(name) AS name FROM (${source})
+      WHERE TRIM(name) <> '' GROUP BY name COLLATE NOCASE ORDER BY name COLLATE NOCASE`).all() as { name: string }[];
     return rows.map(row => row.name);
   }
 
@@ -489,7 +494,7 @@ export class DittoDatabase {
     return { olderThan30: count(cutoff30), olderThan10: count(cutoff10), all: count() };
   }
 
-  deleteCompleted(olderThanDays: 30 | 10 | null) {
+  trashCompleted(olderThanDays: 30 | 10 | null) {
     const now = new Date();
     const cutoff = olderThanDays === null ? null : new Date(now.getTime() - olderThanDays * 86_400_000).toISOString();
     const selected = (cutoff
@@ -512,9 +517,32 @@ export class DittoDatabase {
     return { count: ids.length };
   }
 
-  deletedCount() {
-    const row = this.db.prepare("SELECT COUNT(*) AS count FROM notes WHERE deleted_at IS NOT NULL").get() as { count: number };
-    return row.count;
+  listTrash() {
+    return (this.db.prepare(`SELECT * FROM notes WHERE deleted_at IS NOT NULL
+      ORDER BY deleted_at DESC, updated_at DESC`).all() as any[]).map(row => this.hydrate(row));
+  }
+
+  purgeNote(id: string) {
+    const deleted = this.db.prepare(`WITH RECURSIVE targets(id) AS (
+      SELECT id FROM notes WHERE id=? AND deleted_at IS NOT NULL
+      UNION ALL
+      SELECT n.id FROM notes n JOIN targets t ON n.parent_id=t.id WHERE n.deleted_at IS NOT NULL
+    ) SELECT id FROM targets`).all(id) as { id: string }[];
+    if (!deleted.length) throw new Error("Anteckningen hittades inte i papperskorgen");
+    const ids = deleted.map(note => note.id);
+    const placeholders = ids.map(() => "?").join(",");
+    const now = new Date().toISOString();
+    const detached = this.db.prepare(`SELECT id FROM notes WHERE deleted_at IS NULL AND parent_id IN (${placeholders})`).all(...ids) as { id: string }[];
+    const detachedSections = detached.map(note => ({ id: note.id, sectionId: this.effectiveSectionId(note.id) }));
+    const transaction = this.db.transaction(() => {
+      this.db.prepare(`UPDATE notes SET parent_id=NULL, updated_at=? WHERE deleted_at IS NULL AND parent_id IN (${placeholders})`)
+        .run(now, ...ids);
+      const assign = this.db.prepare("INSERT OR REPLACE INTO note_sections (note_id,section_id) VALUES (?,?)");
+      detachedSections.forEach(note => { if (note.sectionId) assign.run(note.id, note.sectionId); });
+      this.db.prepare(`DELETE FROM notes WHERE id IN (${placeholders})`).run(...ids);
+    });
+    transaction();
+    return { count: ids.length };
   }
 
   purgeDeleted() {
@@ -536,9 +564,30 @@ export class DittoDatabase {
     return { count: ids.length };
   }
 
-  remove(id: string) {
+  trash(id: string) {
     const now = new Date().toISOString();
-    this.db.prepare("UPDATE notes SET deleted_at=?, updated_at=? WHERE id=? OR parent_id=?").run(now, now, id, id);
+    const targets = this.db.prepare(`WITH RECURSIVE targets(id) AS (
+      SELECT id FROM notes WHERE id=? AND deleted_at IS NULL
+      UNION ALL
+      SELECT n.id FROM notes n JOIN targets t ON n.parent_id=t.id WHERE n.deleted_at IS NULL
+    ) SELECT id FROM targets`).all(id) as { id: string }[];
+    if (!targets.length) throw new Error("Anteckningen hittades inte");
+    const placeholders = targets.map(() => "?").join(",");
+    this.db.prepare(`UPDATE notes SET deleted_at=?, updated_at=? WHERE id IN (${placeholders})`).run(now, now, ...targets.map(note => note.id));
+    return { count: targets.length };
+  }
+
+  restore(id: string) {
+    const targets = this.db.prepare(`WITH RECURSIVE targets(id) AS (
+      SELECT id FROM notes WHERE id=? AND deleted_at IS NOT NULL
+      UNION ALL
+      SELECT n.id FROM notes n JOIN targets t ON n.parent_id=t.id WHERE n.deleted_at IS NOT NULL
+    ) SELECT id FROM targets`).all(id) as { id: string }[];
+    if (!targets.length) throw new Error("Anteckningen hittades inte i papperskorgen");
+    const placeholders = targets.map(() => "?").join(",");
+    const now = new Date().toISOString();
+    this.db.prepare(`UPDATE notes SET deleted_at=NULL, updated_at=? WHERE id IN (${placeholders})`).run(now, ...targets.map(note => note.id));
+    return { count: targets.length };
   }
 
   events(noteId: string) {

@@ -185,18 +185,32 @@ function registerIpc() {
     return note;
   });
   ipcMain.handle("notes:completed-cleanup-counts", () => database.completedCleanupCounts());
-  ipcMain.handle("notes:delete-completed", (_event, olderThanDays) => {
-    const result = database.deleteCompleted(olderThanDays);
+  ipcMain.handle("notes:trash-completed", (_event, olderThanDays) => {
+    const result = database.trashCompleted(olderThanDays);
     announceNotesChanged();
     return result;
   });
-  ipcMain.handle("notes:deleted-count", () => database.deletedCount());
+  ipcMain.handle("notes:trash-list", () => database.listTrash());
+  ipcMain.handle("notes:restore", (_event, id) => {
+    const result = database.restore(id);
+    announceNotesChanged();
+    return result;
+  });
+  ipcMain.handle("notes:purge-one", (_event, id) => {
+    const result = database.purgeNote(id);
+    announceNotesChanged();
+    return result;
+  });
   ipcMain.handle("notes:purge-deleted", () => {
     const result = database.purgeDeleted();
     announceNotesChanged();
     return result;
   });
-  ipcMain.handle("notes:delete", (_event, id) => database.remove(id));
+  ipcMain.handle("notes:trash", (_event, id) => {
+    const result = database.trash(id);
+    announceNotesChanged();
+    return result;
+  });
   ipcMain.handle("notes:events", (_event, id) => database.events(id));
   ipcMain.handle("comments:list", (_event, noteId) => database.listComments(noteId));
   ipcMain.handle("comments:add", (_event, noteId, bodyHtml) => {

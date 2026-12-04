@@ -59,6 +59,23 @@ export function normalizeContactPeople(values: string[]) {
   return [...people.values()];
 }
 
+export function filterPeopleSuggestions(suggestions: string[], selected: string[], query: string, limit = 8) {
+  const selectedKeys = new Set(selected.map(person => person.toLocaleLowerCase("sv-SE")));
+  const term = query.trim().toLocaleLowerCase("sv-SE");
+  return suggestions
+    .filter(person => !selectedKeys.has(person.toLocaleLowerCase("sv-SE")))
+    .filter(person => !term || person.toLocaleLowerCase("sv-SE").includes(term))
+    .sort((left, right) => {
+      if (term) {
+        const leftStarts = left.toLocaleLowerCase("sv-SE").startsWith(term);
+        const rightStarts = right.toLocaleLowerCase("sv-SE").startsWith(term);
+        if (leftStarts !== rightStarts) return leftStarts ? -1 : 1;
+      }
+      return left.localeCompare(right, "sv-SE", { sensitivity: "accent" });
+    })
+    .slice(0, limit);
+}
+
 export function formatDate(value: string, withTime = false) {
   return new Intl.DateTimeFormat("sv-SE", {
     dateStyle: "medium",

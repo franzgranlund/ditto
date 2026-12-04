@@ -1,13 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   Archive, ArrowDown, ArrowUp, Calendar, CalendarClock, Check, ChevronDown, ChevronRight, Clock3, Download, ExternalLink,
-  Flag, FolderOpen, GripVertical, History, Image, Link2, Menu, MessageCircle, MessageSquare, MoreHorizontal, Palette, Pencil, Plus, Search, Settings, Trash2, Upload, Users, X,
+  Flag, FolderOpen, GripVertical, History, Image, Link2, Menu, MessageCircle, MessageSquare, MoreHorizontal, Palette, Pencil, Plus, RotateCcw, Search, Settings, Trash2, Upload, Users, X,
 } from "lucide-react";
 import type { AppInfo, ContextType, ListMetaField, Note, NoteComment, NoteEvent, NoteInput, NoteLink, SearchScope, SearchStatus, Section } from "./types";
-import { completionCountdownSeconds, contextLabels, DEFAULT_LIST_META_ORDER, extractImageSources, formatDate, groupNotesBySection, isOverdue, normalizeContactPeople, normalizeListMetaOrder, sanitizeHtml, toDateTimeInput, UNSECTIONED_ID } from "./lib";
+import { completionCountdownSeconds, contextLabels, DEFAULT_LIST_META_ORDER, extractImageSources, filterPeopleSuggestions, formatDate, groupNotesBySection, isOverdue, normalizeContactPeople, normalizeListMetaOrder, sanitizeHtml, toDateTimeInput, UNSECTIONED_ID } from "./lib";
 import dittoIcon from "../build/icon-ui.png";
 
-type Filter = "open" | "overdue" | "completed" | "all" | "flagged";
+type Filter = "open" | "overdue" | "completed" | "all" | "flagged" | "trash";
 type ThemeId = "arctic" | "sage" | "coral" | "midnight";
 type NewNoteTarget = "main" | "external";
 type CompletionDelay = 0 | 3 | 5 | 10;
@@ -43,6 +43,7 @@ export default function App() {
   const externalNoteId = useMemo(() => new URLSearchParams(window.location.search).get("noteId"), []);
   const externalDraftToken = useMemo(() => new URLSearchParams(window.location.search).get("draftToken"), []);
   const [notes, setNotes] = useState<Note[]>([]);
+  const [trashNotes, setTrashNotes] = useState<Note[]>([]);
   const [sections, setSections] = useState<Section[]>([]);
   const [searchResults, setSearchResults] = useState<Note[]>([]);
   const [search, setSearch] = useState("");
@@ -67,8 +68,7 @@ export default function App() {
   const [completionDelay, setCompletionDelay] = useState<CompletionDelay>(storedCompletionDelay);
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
   const [cleanupCounts, setCleanupCounts] = useState<{ olderThan30: number; olderThan10: number; all: number } | null>(null);
-  const [deletedCount, setDeletedCount] = useState(0);
-  const [purgeDialogOpen, setPurgeDialogOpen] = useState(false);
+  const [purgeTarget, setPurgeTarget] = useState<Note | "all" | null>(null);
   const [completionChoice, setCompletionChoice] = useState<{ note: Note; openChildCount: number } | null>(null);
   const [showListDescription, setShowListDescription] = useState(() => localStorage.getItem("ditto-list-description") !== "false");
   const [showListImages, setShowListImages] = useState(() => localStorage.getItem("ditto-list-images") !== "false");
@@ -89,7 +89,6 @@ export default function App() {
   useEffect(() => localStorage.setItem("ditto-new-note-target", newNoteTarget), [newNoteTarget]);
   useEffect(() => localStorage.setItem("ditto-completion-delay", String(completionDelay)), [completionDelay]);
   useEffect(() => { void window.ditto.getAppInfo().then(setAppInfo); }, []);
-  useEffect(() => { if (settingsOpen) void window.ditto.getDeletedCount().then(setDeletedCount); }, [settingsOpen]);
   useEffect(() => localStorage.setItem("ditto-list-description", String(showListDescription)), [showListDescription]);
   useEffect(() => localStorage.setItem("ditto-list-images", String(showListImages)), [showListImages]);
   useEffect(() => localStorage.setItem("ditto-list-contacts", String(showListContacts)), [showListContacts]);
@@ -131,12 +130,12 @@ export default function App() {
     setSearchResults(term.trim() ? await window.ditto.listNotes(term, scope, status, exact) : []);
   };
   const load = async () => {
-    const requests: Promise<unknown>[] = [window.ditto.listNotes("", "all", "all").then(setNotes), window.ditto.listSections().then(setSections)];
+    const requests: Promise<unknown>[] = [window.ditto.listNotes("", "all", "all").then(setNotes), window.ditto.listTrash().then(setTrashNotes), window.ditto.listSections().then(setSections)];
     if (search.trim()) requests.push(loadSearch());
     if (searchScope !== "all") requests.push(window.ditto.listPeople(searchScope).then(setPersonSuggestions));
     await Promise.all(requests);
   };
-  useEffect(() => { void Promise.all([window.ditto.listNotes("", "all", "all").then(setNotes), window.ditto.listSections().then(setSections)]); }, []);
+  useEffect(() => { void Promise.all([window.ditto.listNotes("", "all", "all").then(setNotes), window.ditto.listTrash().then(setTrashNotes), window.ditto.listSections().then(setSections)]); }, []);
   useEffect(() => {
     if (!search.trim()) { setSearchResults([]); return; }
     const timer = window.setTimeout(() => void loadSearch(search, searchScope, searchStatus), 180);
@@ -154,12 +153,26 @@ export default function App() {
     notes.filter((note) => note.parentId).forEach((note) => map.set(note.parentId!, [...(map.get(note.parentId!) ?? []), note]));
     return map;
   }, [notes]);
+  const trashIds = useMemo(() => new Set(trashNotes.map(note => note.id)), [trashNotes]);
+  const trashRoots = useMemo(() => trashNotes.filter(note => !note.parentId || !trashIds.has(note.parentId)), [trashNotes, trashIds]);
+  const trashChildren = useMemo(() => {
+    const map = new Map<string, Note[]>();
+    trashNotes.filter(note => note.parentId && trashIds.has(note.parentId)).forEach(note => map.set(note.parentId!, [...(map.get(note.parentId!) ?? []), note]));
+    return map;
+  }, [trashNotes, trashIds]);
+  const purgeCount = useMemo(() => {
+    if (!purgeTarget) return 0;
+    if (purgeTarget === "all") return trashNotes.length;
+    const countTree = (id: string): number => 1 + (trashChildren.get(id) ?? []).reduce((total, child) => total + countTree(child.id), 0);
+    return countTree(purgeTarget.id);
+  }, [purgeTarget, trashChildren, trashNotes.length]);
   const emptyChildren = useMemo(() => new Map<string, Note[]>(), []);
   const searching = Boolean(search.trim());
   const searchScopeLabel = searchScope === "contact-people" ? "FÖLJ UPP MED" : searchScope === "context-people" ? "PERSON I SAMMANHANG" : "ALLA FÄLT";
   const searchStatusLabel = searchStatus === "open" ? "ÖPPNA" : searchStatus === "completed" ? "KLARA" : "ALLA";
-  const visible = (searching ? searchResults : filter === "flagged" ? notes.filter(note => note.flagged) : roots).filter((note) => {
+  const visible = (searching ? searchResults : filter === "trash" ? trashRoots : filter === "flagged" ? notes.filter(note => note.flagged) : roots).filter((note) => {
     if (searching) return true;
+    if (filter === "trash") return true;
     if (filter === "flagged") return true;
     if (filter === "all") return true;
     if (filter === "completed") return note.status === "completed";
@@ -301,11 +314,18 @@ export default function App() {
   };
 
   const remove = async (note: Note) => {
-    if (!confirm(`Ta bort ”${note.title}”${children.has(note.id) ? " och dess underanteckningar" : ""}?`)) return;
-    await window.ditto.deleteNote(note.id);
+    if (!confirm(`Flytta ”${note.title}”${children.has(note.id) ? " och dess underanteckningar" : ""} till papperskorgen?`)) return;
+    const result = await window.ditto.trashNote(note.id);
+    if (externalMode) { await window.ditto.closeWindow(); return; }
     setSelected(null);
     await load();
-    notify("Anteckningen togs bort");
+    notify(result.count === 1 ? "Anteckningen flyttades till papperskorgen" : `${result.count} anteckningar flyttades till papperskorgen`);
+  };
+
+  const restore = async (note: Note) => {
+    const result = await window.ditto.restoreNote(note.id);
+    await load();
+    notify(result.count === 1 ? "Anteckningen återställdes" : `${result.count} anteckningar återställdes`);
   };
 
   const showHistory = async (note: Note) => {
@@ -325,21 +345,22 @@ export default function App() {
   };
 
   const openCompletedCleanup = async () => setCleanupCounts(await window.ditto.getCompletedCleanupCounts());
-  const deleteCompleted = async (olderThanDays: 30 | 10 | null) => {
+  const trashCompleted = async (olderThanDays: 30 | 10 | null) => {
     setBusy(true);
     try {
-      const result = await window.ditto.deleteCompleted(olderThanDays);
+      const result = await window.ditto.trashCompleted(olderThanDays);
       setCleanupCounts(null);
       await load();
-      notify(`${result.count} ${result.count === 1 ? "avklarad anteckning raderades" : "avklarade anteckningar raderades"}`);
+      notify(`${result.count} ${result.count === 1 ? "avklarad anteckning flyttades" : "avklarade anteckningar flyttades"} till papperskorgen`);
     } finally { setBusy(false); }
   };
-  const purgeDeleted = async () => {
+  const purgeTrash = async () => {
+    if (!purgeTarget) return;
     setBusy(true);
     try {
-      const result = await window.ditto.purgeDeleted();
-      setDeletedCount(0);
-      setPurgeDialogOpen(false);
+      const result = purgeTarget === "all" ? await window.ditto.purgeDeleted() : await window.ditto.purgeNote(purgeTarget.id);
+      setPurgeTarget(null);
+      await load();
       notify(`${result.count} ${result.count === 1 ? "anteckning raderades permanent" : "anteckningar raderades permanent"}`);
     } finally { setBusy(false); }
   };
@@ -353,6 +374,7 @@ export default function App() {
         <NavButton active={!searching && filter === "flagged"} icon={<Flag />} label="Flaggade" count={notes.filter(n => n.flagged).length} onClick={() => selectFilter("flagged")} />
         <NavButton active={!searching && filter === "completed"} icon={<Check />} label="Klara" count={roots.filter(n => n.status === "completed").length} onClick={() => selectFilter("completed")} />
         <NavButton active={!searching && filter === "all"} icon={<Menu />} label="Alla" count={roots.length} onClick={() => selectFilter("all")} />
+        <NavButton active={!searching && filter === "trash"} icon={<Trash2 />} label="Papperskorg" count={trashNotes.length} onClick={() => selectFilter("trash")} />
         {searching && <NavButton active icon={<Search />} label="Sökning" count={searchResults.length} onClick={() => searchInputRef.current?.focus()} />}
       </nav>
       <div className="sidebar-bottom">
@@ -381,13 +403,16 @@ export default function App() {
 
       <section className="content">
         <div className="heading-row">
-          <div>{searching && <p className="eyebrow">{`SÖKER I ${searchScopeLabel}${searchScope === "all" ? "" : ` · ${searchStatusLabel}`}`}</p>}<h1>{searching ? `Sökresultat för ”${search.trim()}”` : filter === "open" ? "Öppna anteckningar" : filter === "overdue" ? "Försenade" : filter === "completed" ? "Klara" : filter === "flagged" ? "Flaggade" : "Alla anteckningar"}</h1></div>
-          <div className="heading-actions"><span>{visible.length} {visible.length === 1 ? "anteckning" : "anteckningar"}</span>{filter === "completed" && !searching && <button className="cleanup-button" onClick={openCompletedCleanup}><Trash2 /> Radera avklarade</button>}</div>
+          <div>{searching && <p className="eyebrow">{`SÖKER I ${searchScopeLabel}${searchScope === "all" ? "" : ` · ${searchStatusLabel}`}`}</p>}<h1>{searching ? `Sökresultat för ”${search.trim()}”` : filter === "open" ? "Öppna anteckningar" : filter === "overdue" ? "Försenade" : filter === "completed" ? "Klara" : filter === "flagged" ? "Flaggade" : filter === "trash" ? "Papperskorg" : "Alla anteckningar"}</h1></div>
+          <div className="heading-actions"><span>{filter === "trash" && !searching ? trashNotes.length : visible.length} {(filter === "trash" && !searching ? trashNotes.length : visible.length) === 1 ? "anteckning" : "anteckningar"}</span>{filter === "completed" && !searching && <button className="cleanup-button" onClick={openCompletedCleanup}><Trash2 /> Flytta avklarade till papperskorgen</button>}{filter === "trash" && !searching && <button className="cleanup-button empty-trash-button" disabled={!trashNotes.length} onClick={() => setPurgeTarget("all")}><Trash2 /> Töm papperskorgen</button>}</div>
         </div>
-        <QuickCapture onCreate={(title) => setDraft({ ...emptyDraft(), title })} />
+        {filter !== "trash" && <QuickCapture onCreate={(title) => setDraft({ ...emptyDraft(), title })} />}
 
         <div className="note-list">
-          {sectionGroups.map(group => <section className="note-section" key={group.id}>
+          {filter === "trash" && !searching ? <>
+            {trashRoots.map(note => <TrashCard key={note.id} note={note} childMap={trashChildren} onRestore={restore} onPurge={setPurgeTarget} />)}
+            {!trashNotes.length && <div className="empty trash-empty"><div className="empty-check"><Trash2 /></div><h2>Papperskorgen är tom</h2><p>Anteckningar som flyttas hit kan återställas innan de raderas permanent.</p></div>}
+          </> : <>{sectionGroups.map(group => <section className="note-section" key={group.id}>
             <button type="button" className="note-section-header" aria-expanded={!collapsedSections.has(group.id)} onClick={() => toggleSection(group.id)}>
               {collapsedSections.has(group.id) ? <ChevronRight /> : <ChevronDown />}<FolderOpen /><strong>{group.name}</strong><span>{group.notes.length}</span>
             </button>
@@ -401,6 +426,7 @@ export default function App() {
             onImages={(images, title) => setGallery({ images, index: 0, title })} onLinks={(links, title) => setLinkList({ links, title })} onOpenWindow={(item) => void window.ditto.openNoteWindow(item.id)} />)}</div>}
           </section>)}
           {!visible.length && <div className="empty"><div className="empty-check"><Check /></div><h2>Allt är klart</h2><p>Det finns inga anteckningar i den här vyn.</p><button className="primary" onClick={createNewNote}><Plus /> Skapa en anteckning</button></div>}
+          </>}
         </div>
       </section>
     </main>
@@ -416,10 +442,10 @@ export default function App() {
           setParentNote(null);
         });
       } : undefined} />}
-    {settingsOpen && <SettingsPanel sections={sections} onSections={setSections} theme={theme} onTheme={setTheme} newNoteTarget={newNoteTarget} onNewNoteTarget={setNewNoteTarget} completionDelay={completionDelay} onCompletionDelay={setCompletionDelay} showListDescription={showListDescription} onShowListDescription={setShowListDescription} showListImages={showListImages} onShowListImages={setShowListImages} showListContacts={showListContacts} onShowListContacts={setShowListContacts} listMetaOrder={listMetaOrder} onListMetaOrder={setListMetaOrder} deletedCount={deletedCount} onPurge={() => setPurgeDialogOpen(true)} appInfo={appInfo} onClose={() => setSettingsOpen(false)} />}
+    {settingsOpen && <SettingsPanel sections={sections} onSections={setSections} theme={theme} onTheme={setTheme} newNoteTarget={newNoteTarget} onNewNoteTarget={setNewNoteTarget} completionDelay={completionDelay} onCompletionDelay={setCompletionDelay} showListDescription={showListDescription} onShowListDescription={setShowListDescription} showListImages={showListImages} onShowListImages={setShowListImages} showListContacts={showListContacts} onShowListContacts={setShowListContacts} listMetaOrder={listMetaOrder} onListMetaOrder={setListMetaOrder} appInfo={appInfo} onClose={() => setSettingsOpen(false)} />}
     {completionChoice && <CompletionChoiceDialog note={completionChoice.note} openChildCount={completionChoice.openChildCount} onAll={() => { const choice = completionChoice; setCompletionChoice(null); void startCompletion(choice.note, true, choice.openChildCount); }} onOnlyParent={() => { const choice = completionChoice; setCompletionChoice(null); void startCompletion(choice.note, false, 0); }} onClose={() => setCompletionChoice(null)} />}
-    {cleanupCounts && <CompletedCleanupDialog counts={cleanupCounts} busy={busy} onDelete={deleteCompleted} onClose={() => setCleanupCounts(null)} />}
-    {purgeDialogOpen && <PermanentDeleteDialog count={deletedCount} busy={busy} onConfirm={purgeDeleted} onClose={() => setPurgeDialogOpen(false)} />}
+    {cleanupCounts && <CompletedCleanupDialog counts={cleanupCounts} busy={busy} onDelete={trashCompleted} onClose={() => setCleanupCounts(null)} />}
+    {purgeTarget && <PermanentDeleteDialog count={purgeCount} noteTitle={purgeTarget === "all" ? undefined : purgeTarget.title} busy={busy} onConfirm={purgeTrash} onClose={() => setPurgeTarget(null)} />}
     {gallery && <ImageGallery title={gallery.title} images={gallery.images} index={gallery.index} onIndex={(index) => setGallery({ ...gallery, index })} onClose={() => setGallery(null)} />}
     {linkList && <LinkListDialog title={linkList.title} links={linkList.links} onClose={() => setLinkList(null)} />}
     {commentDialog && <CommentsDialog note={commentDialog} onClose={() => setCommentDialog(null)} />}
@@ -429,6 +455,25 @@ export default function App() {
 
 function NavButton({ active, icon, label, count, onClick }: { active: boolean; icon: React.ReactNode; label: string; count: number; onClick(): void }) {
   return <button className={active ? "active" : ""} onClick={onClick}>{icon}<span>{label}</span><b>{count}</b></button>;
+}
+
+function TrashCard({ note, childMap, onRestore, onPurge, nested = false }: { note: Note; childMap: Map<string, Note[]>; onRestore(note: Note): void; onPurge(note: Note): void; nested?: boolean }) {
+  const children = childMap.get(note.id) ?? [];
+  return <article className="trash-card">
+    <div className="trash-card-main">
+      <div className="trash-card-icon"><Trash2 /></div>
+      <div className="trash-card-copy">
+        <h3>{note.title}</h3>
+        {note.bodyHtml && <div className="preview" onClick={openRichTextLink} dangerouslySetInnerHTML={{ __html: sanitizeHtml(note.bodyHtml) }} />}
+        <div className="trash-card-meta"><span>{note.status === "completed" ? "Klar" : "Öppen"}</span>{note.deletedAt && <span>Flyttad {formatDate(note.deletedAt, true)}</span>}{children.length > 0 && <span>{children.length} {children.length === 1 ? "underanteckning" : "underanteckningar"}</span>}</div>
+      </div>
+      <div className="trash-card-actions">
+        {!nested && <button type="button" className="restore-button" onClick={() => onRestore(note)}><RotateCcw /> Återställ{children.length > 0 ? " alla" : ""}</button>}
+        <button type="button" className="purge-note-button" onClick={() => onPurge(note)}><Trash2 /> Radera permanent</button>
+      </div>
+    </div>
+    {children.length > 0 && <div className="trash-children">{children.map(child => <TrashCard key={child.id} note={child} childMap={childMap} onRestore={onRestore} onPurge={onPurge} nested />)}</div>}
+  </article>;
 }
 
 function QuickCapture({ onCreate }: { onCreate(title: string): void }) {
@@ -461,12 +506,12 @@ function CompletedCleanupDialog({ counts, busy, onDelete, onClose }: {
   return <div className="scrim cleanup-scrim" role="dialog" aria-modal="true" aria-labelledby="cleanup-title" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
     <div className="cleanup-dialog">
       <div className="cleanup-icon"><Trash2 /></div>
-      <h2 id="cleanup-title">Radera avklarade anteckningar</h2>
+      <h2 id="cleanup-title">Flytta avklarade till papperskorgen</h2>
       <p>Välj hur gamla anteckningar ska vara, räknat från tidpunkten då de markerades som klara.</p>
       <div className="cleanup-options">
         <button disabled={busy || counts.olderThan30 === 0} onClick={() => onDelete(30)}><span><strong>Äldre än 30 dagar</strong><small>Behåll nyligen avklarade</small></span><b>{counts.olderThan30}</b></button>
         <button disabled={busy || counts.olderThan10 === 0} onClick={() => onDelete(10)}><span><strong>Äldre än 10 dagar</strong><small>Rensa mer aggressivt</small></span><b>{counts.olderThan10}</b></button>
-        <button className="delete-all" disabled={busy || counts.all === 0} onClick={() => onDelete(null)}><span><strong>Alla avklarade</strong><small>Radera oavsett datum</small></span><b>{counts.all}</b></button>
+        <button className="delete-all" disabled={busy || counts.all === 0} onClick={() => onDelete(null)}><span><strong>Alla avklarade</strong><small>Flytta oavsett datum</small></span><b>{counts.all}</b></button>
       </div>
       <div className="cleanup-note">Öppna underanteckningar bevaras och flyttas till huvudnivån.</div>
       <button className="secondary cleanup-cancel" disabled={busy} onClick={onClose}>Avbryt</button>
@@ -474,18 +519,18 @@ function CompletedCleanupDialog({ counts, busy, onDelete, onClose }: {
   </div>;
 }
 
-function PermanentDeleteDialog({ count, busy, onConfirm, onClose }: { count: number; busy: boolean; onConfirm(): void; onClose(): void }) {
+function PermanentDeleteDialog({ count, noteTitle, busy, onConfirm, onClose }: { count: number; noteTitle?: string; busy: boolean; onConfirm(): void; onClose(): void }) {
   return <div className="scrim cleanup-scrim" role="dialog" aria-modal="true" aria-labelledby="purge-title" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
     <div className="cleanup-dialog purge-dialog">
       <div className="cleanup-icon"><Trash2 /></div>
-      <h2 id="purge-title">Radera permanent?</h2>
-      <p>{count} {count === 1 ? "raderad anteckning tas" : "raderade anteckningar tas"} bort fullständigt från databasen. Det går inte att ångra.</p>
+      <h2 id="purge-title">{noteTitle ? "Radera permanent?" : "Töm papperskorgen?"}</h2>
+      <p>{noteTitle && <>”{noteTitle}”{count > 1 ? ` och dess ${count - 1} ${count === 2 ? "underanteckning" : "underanteckningar"}` : ""} tas bort fullständigt från databasen. </>}{!noteTitle && <>{count} {count === 1 ? "anteckning i papperskorgen tas" : "anteckningar i papperskorgen tas"} bort fullständigt från databasen. </>}Det går inte att ångra.</p>
       <div className="purge-actions"><button className="secondary" disabled={busy} onClick={onClose}>Avbryt</button><button className="purge-confirm" disabled={busy || count === 0} onClick={onConfirm}>{busy ? "Raderar…" : `Radera ${count} permanent`}</button></div>
     </div>
   </div>;
 }
 
-function SettingsPanel({ sections, onSections, theme, onTheme, newNoteTarget, onNewNoteTarget, completionDelay, onCompletionDelay, showListDescription, onShowListDescription, showListImages, onShowListImages, showListContacts, onShowListContacts, listMetaOrder, onListMetaOrder, deletedCount, onPurge, appInfo, onClose }: { sections: Section[]; onSections(sections: Section[]): void; theme: ThemeId; onTheme(theme: ThemeId): void; newNoteTarget: NewNoteTarget; onNewNoteTarget(target: NewNoteTarget): void; completionDelay: CompletionDelay; onCompletionDelay(delay: CompletionDelay): void; showListDescription: boolean; onShowListDescription(value: boolean): void; showListImages: boolean; onShowListImages(value: boolean): void; showListContacts: boolean; onShowListContacts(value: boolean): void; listMetaOrder: ListMetaField[]; onListMetaOrder(order: ListMetaField[]): void; deletedCount: number; onPurge(): void; appInfo: AppInfo | null; onClose(): void }) {
+function SettingsPanel({ sections, onSections, theme, onTheme, newNoteTarget, onNewNoteTarget, completionDelay, onCompletionDelay, showListDescription, onShowListDescription, showListImages, onShowListImages, showListContacts, onShowListContacts, listMetaOrder, onListMetaOrder, appInfo, onClose }: { sections: Section[]; onSections(sections: Section[]): void; theme: ThemeId; onTheme(theme: ThemeId): void; newNoteTarget: NewNoteTarget; onNewNoteTarget(target: NewNoteTarget): void; completionDelay: CompletionDelay; onCompletionDelay(delay: CompletionDelay): void; showListDescription: boolean; onShowListDescription(value: boolean): void; showListImages: boolean; onShowListImages(value: boolean): void; showListContacts: boolean; onShowListContacts(value: boolean): void; listMetaOrder: ListMetaField[]; onListMetaOrder(order: ListMetaField[]): void; appInfo: AppInfo | null; onClose(): void }) {
   return <div className="scrim" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
     <aside className="panel settings-panel">
       <PanelHeader title="Inställningar" onClose={onClose} />
@@ -529,9 +574,6 @@ function SettingsPanel({ sections, onSections, theme, onTheme, newNoteTarget, on
         </div>
         <div className="metadata-order-heading"><strong>Ordning på information</strong><small>Dra eller använd pilarna för att ändra ordningen på anteckningskorten.</small></div>
         <MetadataOrderSettings order={listMetaOrder} onOrder={onListMetaOrder} />
-        <hr />
-        <div className="settings-heading"><Trash2 /><div><h3>Raderade anteckningar</h3><p>Ta bort soft-deletade anteckningar fullständigt från den lokala databasen.</p></div></div>
-        <div className="purge-setting"><div><strong>{deletedCount}</strong><span>{deletedCount === 1 ? "anteckning kan raderas permanent" : "anteckningar kan raderas permanent"}</span></div><button disabled={deletedCount === 0} onClick={onPurge}><Trash2 /> Radera permanent</button></div>
         <hr />
         <div className="about-ditto">
           <img className="about-mark" src={dittoIcon} alt="" />
@@ -674,7 +716,7 @@ function NoteCard({ note, childMap, expandedIds, onExpand, showDescription, show
         <button title="Kommentarer" aria-label="Visa eller lägg till kommentarer" onClick={() => onComments(note)}><MessageCircle /></button>
         <button title="Historik" onClick={() => onHistory(note)}><History /></button>
         <button title="Ny underanteckning" onClick={() => onSubnote(note)}><Plus /></button>
-        <details><summary><MoreHorizontal /></summary><div className="menu-pop"><button onClick={() => onEdit(note)}>Redigera</button>{note.parentId && <button onClick={() => onPromote(note)}><Menu /> Gör till huvudanteckning</button>}<button className="danger" onClick={() => onDelete(note)}><Trash2 /> Ta bort</button></div></details>
+        <details><summary><MoreHorizontal /></summary><div className="menu-pop"><button onClick={() => onEdit(note)}>Redigera</button>{note.parentId && <button onClick={() => onPromote(note)}><Menu /> Gör till huvudanteckning</button>}<button className="danger" onClick={() => onDelete(note)}><Trash2 /> Flytta till papperskorgen</button></div></details>
       </div>}
       {pendingCompletion && <div className="completion-overlay" role="status" aria-live="polite">
         <span className="completion-countdown">{pendingCompletion.finalizing ? <Check /> : Math.max(1, remainingSeconds)}</span>
@@ -926,30 +968,77 @@ function CommentThread({ noteId }: { noteId: string }) {
   </section>;
 }
 
-function PeopleChipsInput({ label, people, input, onInput, onPeople, placeholder, help }: {
-  label: string; people: string[]; input: string; onInput(value: string): void; onPeople(people: string[]): void; placeholder: string; help?: string;
+function PeopleChipsInput({ label, people, input, suggestions, onInput, onPeople, placeholder, help }: {
+  label: string; people: string[]; input: string; suggestions: string[]; onInput(value: string): void; onPeople(people: string[]): void; placeholder: string; help?: string;
 }) {
-  const commit = () => {
-    if (!input.trim()) return;
-    onPeople(normalizeContactPeople([...people, input]));
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
+  const [activeSuggestion, setActiveSuggestion] = useState(-1);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const suggestionListId = useId();
+  const filteredSuggestions = useMemo(() => filterPeopleSuggestions(suggestions, people, input), [suggestions, people, input]);
+  const addPerson = (name: string) => {
+    onPeople(normalizeContactPeople([...people, name]));
     onInput("");
+    setActiveSuggestion(-1);
+  };
+  const commit = () => {
+    const entered = input.trim();
+    if (!entered) return;
+    const existing = suggestions.find(person => person.localeCompare(entered, "sv-SE", { sensitivity: "accent" }) === 0);
+    addPerson(existing ?? entered);
+  };
+  const selectSuggestion = (name: string) => {
+    addPerson(name);
+    setSuggestionsOpen(true);
+    requestAnimationFrame(() => inputRef.current?.focus());
   };
   const remove = (index: number) => onPeople(people.filter((_, personIndex) => personIndex !== index));
   return <div className="editor-field contact-people-field">
     <span className="field-label">{label}</span>
-    <div className="contact-people-input">
-      {people.map((person, index) => <span className="contact-person-chip" key={`${person}-${index}`}>{person}<button type="button" aria-label={`Ta bort ${person}`} onMouseDown={(event) => event.preventDefault()} onClick={() => remove(index)}><X /></button></span>)}
-      <input
-        value={input}
-        onChange={(event) => onInput(event.target.value)}
-        onBlur={commit}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" || event.key === ",") { event.preventDefault(); commit(); }
-          if (event.key === "Backspace" && !input && people.length > 0) remove(people.length - 1);
-        }}
-        placeholder={people.length > 0 ? "Lägg till fler…" : placeholder}
-        aria-label={label}
-      />
+    <div className="people-combobox">
+      <div className="contact-people-input">
+        {people.map((person, index) => <span className="contact-person-chip" key={`${person}-${index}`}>{person}<button type="button" aria-label={`Ta bort ${person}`} onMouseDown={(event) => event.preventDefault()} onClick={() => remove(index)}><X /></button></span>)}
+        <input
+          ref={inputRef}
+          value={input}
+          autoComplete="off"
+          role="combobox"
+          aria-autocomplete="list"
+          aria-expanded={suggestionsOpen && filteredSuggestions.length > 0}
+          aria-controls={suggestionListId}
+          aria-activedescendant={activeSuggestion >= 0 ? `${suggestionListId}-${activeSuggestion}` : undefined}
+          onFocus={() => setSuggestionsOpen(true)}
+          onChange={(event) => { onInput(event.target.value); setSuggestionsOpen(true); setActiveSuggestion(-1); }}
+          onBlur={() => { commit(); setSuggestionsOpen(false); setActiveSuggestion(-1); }}
+          onKeyDown={(event) => {
+            if (event.key === "ArrowDown" && filteredSuggestions.length > 0) {
+              event.preventDefault();
+              setSuggestionsOpen(true);
+              setActiveSuggestion(current => current < filteredSuggestions.length - 1 ? current + 1 : 0);
+            } else if (event.key === "ArrowUp" && filteredSuggestions.length > 0) {
+              event.preventDefault();
+              setSuggestionsOpen(true);
+              setActiveSuggestion(current => current > 0 ? current - 1 : filteredSuggestions.length - 1);
+            } else if (event.key === "Enter") {
+              event.preventDefault();
+              if (suggestionsOpen && activeSuggestion >= 0 && filteredSuggestions[activeSuggestion]) selectSuggestion(filteredSuggestions[activeSuggestion]);
+              else commit();
+            } else if (event.key === ",") {
+              event.preventDefault();
+              commit();
+            } else if (event.key === "Escape") {
+              event.preventDefault();
+              setSuggestionsOpen(false);
+              setActiveSuggestion(-1);
+            } else if (event.key === "Backspace" && !input && people.length > 0) remove(people.length - 1);
+          }}
+          placeholder={people.length > 0 ? "Lägg till fler…" : placeholder}
+          aria-label={label}
+        />
+      </div>
+      {suggestionsOpen && filteredSuggestions.length > 0 && <div className="people-suggestions" id={suggestionListId} role="listbox" aria-label={`Förslag för ${label}`}>
+        {filteredSuggestions.map((person, index) => <button key={person} id={`${suggestionListId}-${index}`} type="button" role="option" aria-selected={activeSuggestion === index} className={activeSuggestion === index ? "active" : ""} onMouseDown={(event) => event.preventDefault()} onMouseEnter={() => setActiveSuggestion(index)} onClick={() => selectSuggestion(person)}>{person}</button>)}
+      </div>}
     </div>
     {help && <small>{help}</small>}
   </div>;
@@ -961,10 +1050,18 @@ function EditorPanel({ initial, parentNote, sections, events, busy, onClose, onS
   const [value, setValue] = useState<NoteInput>({ id: initial.id, parentId: initial.parentId, sectionId: initial.sectionId ?? null, draftStartedAt: "draftStartedAt" in initial ? initial.draftStartedAt : undefined, title: initial.title, bodyHtml: initial.bodyHtml, dueAt: initial.dueAt, context: initial.context, contactPeople: initial.contactPeople ?? [] });
   const [contactInput, setContactInput] = useState("");
   const [contextPersonInput, setContextPersonInput] = useState("");
+  const [peopleSuggestions, setPeopleSuggestions] = useState<string[]>([]);
   const [showContext, setShowContext] = useState(Boolean(initial.context));
   const editor = useRef<HTMLDivElement>(null);
   const formatting = useRichTextFormatting(editor);
   useEffect(() => { if (editor.current) editor.current.innerHTML = sanitizeHtml(initial.bodyHtml); }, [initial]);
+  useEffect(() => {
+    let active = true;
+    const loadPeople = () => { void window.ditto.listPeople("all").then(people => { if (active) setPeopleSuggestions(people); }); };
+    loadPeople();
+    const unsubscribe = window.ditto.onNotesChanged(loadPeople);
+    return () => { active = false; unsubscribe(); };
+  }, []);
 
   const paste = (event: React.ClipboardEvent<HTMLDivElement>) => {
     const imageFile = Array.from(event.clipboardData.files).find(file => file.type.startsWith("image/"));
@@ -994,7 +1091,7 @@ function EditorPanel({ initial, parentNote, sections, events, busy, onClose, onS
       {initial.parentId
         ? <div className="inherited-section"><span>Sektion</span><strong><FolderOpen />{sections.find(section => section.id === (parentNote?.sectionId ?? initial.sectionId))?.name ?? "Utan sektion"}</strong><small>Ärvs automatiskt från huvudanteckningen.</small></div>
         : <label>Sektion<select value={value.sectionId ?? ""} onChange={(event) => setValue({ ...value, sectionId: event.target.value || null })}><option value="">Utan sektion</option>{sections.map(section => <option key={section.id} value={section.id}>{section.name}</option>)}</select></label>}
-      <PeopleChipsInput label="Följ upp med" people={value.contactPeople ?? []} input={contactInput} onInput={setContactInput} onPeople={(people) => setValue({ ...value, contactPeople: people })} placeholder="Skriv ett namn och tryck Enter…" help="Personer du behöver kontakta, stämma av med eller återkomma till." />
+      <PeopleChipsInput label="Följ upp med" people={value.contactPeople ?? []} input={contactInput} suggestions={peopleSuggestions} onInput={setContactInput} onPeople={(people) => setValue({ ...value, contactPeople: people })} placeholder="Skriv ett namn och tryck Enter…" help="Personer du behöver kontakta, stämma av med eller återkomma till." />
       <label className={`context-toggle ${showContext ? "active" : ""}`}>
         <input
           type="checkbox"
@@ -1012,7 +1109,7 @@ function EditorPanel({ initial, parentNote, sections, events, busy, onClose, onS
         <label className="span-2">Tidpunkt<input type="datetime-local" value={toDateTimeInput(value.context?.occurredAt ?? null)} onChange={(e) => setValue({ ...value, context: { ...(value.context ?? { type: "other", people: [] }), occurredAt: e.target.value || undefined } })} /></label>
         <label>Typ<select value={value.context?.type ?? "teams-call"} onChange={(e) => setValue({ ...value, context: { ...(value.context ?? { people: [] }), type: e.target.value as ContextType } })}>{Object.entries(contextLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
         <label>Organisation<input value={value.context?.organization ?? ""} onChange={(e) => setValue({ ...value, context: { ...(value.context ?? { type: "other", people: [] }), organization: e.target.value } })} /></label>
-        <div className="span-2"><PeopleChipsInput label="Personer" people={value.context?.people ?? []} input={contextPersonInput} onInput={setContextPersonInput} onPeople={(people) => setValue({ ...value, context: { ...(value.context ?? { type: "other" }), people } })} placeholder="Lägg till deltagare…" help="Vilka deltog när anteckningen uppstod?" /></div>
+        <div className="span-2"><PeopleChipsInput label="Personer" people={value.context?.people ?? []} input={contextPersonInput} suggestions={peopleSuggestions} onInput={setContextPersonInput} onPeople={(people) => setValue({ ...value, context: { ...(value.context ?? { type: "other" }), people } })} placeholder="Lägg till deltagare…" help="Vilka deltog när anteckningen uppstod?" /></div>
         <label className="span-2">E-post<input type="email" value={value.context?.email ?? ""} onChange={(e) => setValue({ ...value, context: { ...(value.context ?? { type: "other", people: [] }), email: e.target.value } })} /></label>
       </div>}
       <div className="editor-field">
@@ -1039,7 +1136,7 @@ function EditorPanel({ initial, parentNote, sections, events, busy, onClose, onS
       <label>Deadline<input type="datetime-local" value={toDateTimeInput(value.dueAt ?? null)} onChange={(e) => setValue({ ...value, dueAt: e.target.value || null })} /></label>
       {"links" in initial && initial.links.length > 0 && <section className="links-section"><h3><Link2 /> Länkar</h3>{initial.links.map(link => <a key={link.url} href={link.url} target="_blank" rel="noreferrer"><span><strong>{linkTitle(link)}</strong><small>{link.url}</small></span><ExternalLink /></a>)}</section>}
       {"createdAt" in initial && <div className="timestamps"><span>Skapad {formatDate(initial.createdAt, true)}</span><span>Uppdaterad {formatDate(initial.updatedAt, true)}</span></div>}
-      <footer>{onDelete && <button type="button" className="delete" onClick={onDelete}><Trash2 /> Ta bort</button>}<div className="footer-spacer" />{onHistory && <button type="button" className="secondary" onClick={onHistory}><History /> Historik</button>}<button type="button" className="secondary" onClick={onClose}>Avbryt</button><button className="primary" disabled={busy || !value.title.trim()}>{busy ? "Sparar…" : "Spara"}</button></footer>
+      <footer>{onDelete && <button type="button" className="delete" onClick={onDelete}><Trash2 /> Flytta till papperskorgen</button>}<div className="footer-spacer" />{onHistory && <button type="button" className="secondary" onClick={onHistory}><History /> Historik</button>}<button type="button" className="secondary" onClick={onClose}>Avbryt</button><button className="primary" disabled={busy || !value.title.trim()}>{busy ? "Sparar…" : "Spara"}</button></footer>
     </form>
   </aside></div>;
 }

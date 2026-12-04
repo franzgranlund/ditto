@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { completionCountdownSeconds, DEFAULT_LIST_META_ORDER, extractImageSources, groupNotesBySection, isOverdue, normalizeContactPeople, normalizeListMetaOrder, UNSECTIONED_ID } from "./lib";
+import { completionCountdownSeconds, DEFAULT_LIST_META_ORDER, extractImageSources, filterPeopleSuggestions, groupNotesBySection, isOverdue, normalizeContactPeople, normalizeListMetaOrder, UNSECTIONED_ID } from "./lib";
 import type { Note } from "./types";
 
 const note = (overrides: Partial<Note> = {}): Note => ({
   id: "1", parentId: null, title: "Test", bodyHtml: "", status: "open", flagged: false, dueAt: null,
-  completedAt: null, createdAt: "2026-01-01T10:00:00Z", updatedAt: "2026-01-01T10:00:00Z",
+  completedAt: null, deletedAt: null, createdAt: "2026-01-01T10:00:00Z", updatedAt: "2026-01-01T10:00:00Z",
   context: null, contactPeople: [], links: [], ...overrides, sectionId: overrides.sectionId ?? null, commentCount: overrides.commentCount ?? 0,
 });
 
@@ -45,6 +45,22 @@ describe("normalizeContactPeople", () => {
 
   it("tar bort dubbletter utan hänsyn till skiftläge", () => {
     expect(normalizeContactPeople(["Anna", "anna", "ANNA"])).toEqual(["Anna"]);
+  });
+});
+
+describe("filterPeopleSuggestions", () => {
+  const suggestions = ["Anna Andersson", "Erik Eriksson", "Lisa Nilsson", "Nils Svensson", "Sven Nilsson"];
+
+  it("visar alfabetiska förslag och döljer redan valda namn", () => {
+    expect(filterPeopleSuggestions(suggestions, ["anna andersson"], "")).toEqual(["Erik Eriksson", "Lisa Nilsson", "Nils Svensson", "Sven Nilsson"]);
+  });
+
+  it("matchar delar av namn och prioriterar prefix", () => {
+    expect(filterPeopleSuggestions(suggestions, [], "nil")).toEqual(["Nils Svensson", "Lisa Nilsson", "Sven Nilsson"]);
+  });
+
+  it("begränsar antalet förslag", () => {
+    expect(filterPeopleSuggestions(suggestions, [], "", 2)).toEqual(["Anna Andersson", "Erik Eriksson"]);
   });
 });
 

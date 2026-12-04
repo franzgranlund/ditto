@@ -27,6 +27,7 @@ export interface Note {
   flagged: boolean;
   dueAt: string | null;
   completedAt: string | null;
+  deletedAt: string | null;
   createdAt: string;
   updatedAt: string;
   context: NoteContext | null;
@@ -77,7 +78,7 @@ export interface AppInfo {
 export interface DittoApi {
   getAppInfo(): Promise<AppInfo>;
   listNotes(search?: string, scope?: SearchScope, status?: SearchStatus, exact?: boolean): Promise<Note[]>;
-  listPeople(scope: Exclude<SearchScope, "all">): Promise<string[]>;
+  listPeople(scope: SearchScope): Promise<string[]>;
   listSections(): Promise<Section[]>;
   createSection(name: string): Promise<Section>;
   renameSection(id: string, name: string): Promise<Section>;
@@ -91,10 +92,12 @@ export interface DittoApi {
   toggleFlag(id: string): Promise<Note>;
   promoteNote(id: string): Promise<Note>;
   getCompletedCleanupCounts(): Promise<{ olderThan30: number; olderThan10: number; all: number }>;
-  deleteCompleted(olderThanDays: 30 | 10 | null): Promise<{ count: number }>;
-  getDeletedCount(): Promise<number>;
+  trashCompleted(olderThanDays: 30 | 10 | null): Promise<{ count: number }>;
+  listTrash(): Promise<Note[]>;
+  restoreNote(id: string): Promise<{ count: number }>;
+  purgeNote(id: string): Promise<{ count: number }>;
   purgeDeleted(): Promise<{ count: number }>;
-  deleteNote(id: string): Promise<void>;
+  trashNote(id: string): Promise<{ count: number }>;
   getEvents(id: string): Promise<NoteEvent[]>;
   listComments(noteId: string): Promise<NoteComment[]>;
   addComment(noteId: string, bodyHtml: string): Promise<NoteComment>;
