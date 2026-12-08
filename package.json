@@ -1,33 +1,42 @@
 {
   "name": "ditto",
-  "version": "2026.12.4",
+  "version": "2026.12.8",
   "private": true,
   "description": "Snabba anteckningar för macOS och Windows",
   "main": "dist-electron/main.js",
   "scripts": {
     "dev": "concurrently -k \"vite\" \"npm:dev:electron\"",
-    "dev:electron": "wait-on tcp:5173 && tsc -p electron/tsconfig.json && cross-env VITE_DEV_SERVER_URL=http://localhost:5173 electron .",
-    "build": "tsc --noEmit && vite build && tsc -p electron/tsconfig.json",
+    "dev:electron": "wait-on tcp:5173 && npm run build:electron && cross-env VITE_DEV_SERVER_URL=http://localhost:5173 electron .",
+    "build:electron": "tsc -p electron/tsconfig.json && esbuild electron/service.ts --bundle --platform=node --target=node20 --format=cjs --external:better-sqlite3 --external:zod --outfile=dist-electron/service.js",
+    "build": "tsc --noEmit && vite build && npm run build:electron",
+    "test:mcp": "node scripts/test-mcp.cjs",
     "test": "vitest run",
     "test:watch": "vitest",
-    "dist": "npm test && npm run build && node scripts/bump-build-version.cjs && electron-builder",
+    "dist": "npm test && npm run build && node scripts/bump-build-version.cjs && electron-builder && node scripts/check-release-mcp.cjs",
     "preview": "vite preview"
   },
   "dependencies": {
-    "better-sqlite3": "^11.10.0"
+    "@modelcontextprotocol/server": "^2.4.0",
+    "better-sqlite3": "^11.10.0",
+    "sanitize-html": "^2.18.2",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@fontsource/inter": "^5.2.6",
+    "@modelcontextprotocol/client": "^2.4.0",
     "@types/better-sqlite3": "^7.6.12",
     "@types/node": "^22.10.2",
     "@types/react": "^18.3.18",
     "@types/react-dom": "^18.3.5",
+    "@types/sanitize-html": "^2.16.2",
     "@vitejs/plugin-react": "^4.3.4",
     "concurrently": "^9.1.0",
     "cross-env": "^7.0.3",
     "electron": "^33.2.1",
     "electron-builder": "^25.1.8",
+    "esbuild": "0.25.12",
     "lucide-react": "^0.468.0",
+    "playwright-core": "^1.65.2",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "typescript": "^5.7.2",
@@ -42,9 +51,9 @@
       "output": "release"
     },
     "afterPack": "scripts/after-pack.cjs",
-    "buildVersion": "9",
+    "buildVersion": "11",
     "extraMetadata": {
-      "buildNumber": "9"
+      "buildNumber": "11"
     },
     "files": [
       "dist/**/*",

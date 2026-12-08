@@ -3,6 +3,11 @@ import path from "path";
 import fs from "fs";
 import { randomUUID } from "crypto";
 import { DittoDatabase } from "./database";
+import { DittoService } from "./service";
+import { startMcp } from "./mcp";
+
+const mcpMode = process.argv.includes("--mcp");
+let checkExternalChanges = () => {};
 
 let window: BrowserWindow | null = null;
 let tray: Tray | null = null;
@@ -25,6 +30,7 @@ function updateAppSwitcherVisibility() {
 
 function trackWindowVisibility(browserWindow: BrowserWindow) {
   browserWindow.on("show", updateAppSwitcherVisibility);
+  browserWindow.on("show", () => checkExternalChanges());
   browserWindow.on("hide", updateAppSwitcherVisibility);
   browserWindow.on("closed", updateAppSwitcherVisibility);
 }
@@ -140,59 +146,45 @@ function createTray() {
   tray.on("click", showWindow);
 }
 
-function registerIpc() {
-  ipcMain.handle("app:get-info", () => getAppInfo());
-  ipcMain.handle("notes:list", (_event, search = "", scope = "all", status = "all", exact = false) => database.list(search, scope, status, exact));
+function registerIpc(service: DittoService) {
+  for (const [name, operation] of Object.entries(service.tools)) {
+    ipcMain.handle(name, (_event, args) => {
+      const result = service.invoke(name as keyof typeof service.tools, args);
+      if (operation.access !== "read") announceNotesChanged();
+      return result;
+    });
+  }
+  ipcMain.handle("app:get-info", () => {
+    const args = app.isPackaged ? [] : [app.getAppPath()];
+    if (app.commandLine.hasSwitch("user-data-dir")) args.push("--user-data-dir=" + app.getPath("userData"));
+    return { ...getAppInfo(), command: process.execPath, args };
+  });
   ipcMain.handle("notes:people", (_event, scope) => database.listPeople(scope));
-  ipcMain.handle("sections:list", () => database.listSections());
-  ipcMain.handle("sections:create", (_event, name) => {
-    const section = database.createSection(name);
-    announceNotesChanged();
-    return section;
-  });
-  ipcMain.handle("sections:rename", (_event, id, name) => {
-    const section = database.renameSection(id, name);
-    announceNotesChanged();
-    return section;
-  });
-  ipcMain.handle("sections:reorder", (_event, ids) => {
-    const sections = database.reorderSections(ids);
-    announceNotesChanged();
-    return sections;
-  });
   ipcMain.handle("sections:delete", (_event, id) => {
     const result = database.deleteSection(id);
     announceNotesChanged();
     return result;
   });
   ipcMain.handle("notes:get", (_event, id) => database.get(id));
-  ipcMain.handle("notes:save", (_event, input) => {
-    const note = database.save(input);
+  ipcMain.handle("notes:toggle", (_event, id) => {
+    const note = database.write(() => database.toggle(id));
     announceNotesChanged();
     return note;
   });
-  ipcMain.handle("notes:toggle", (_event, id) => database.toggle(id));
   ipcMain.handle("notes:open-descendant-count", (_event, id) => database.openDescendantCount(id));
   ipcMain.handle("notes:complete", (_event, id, includeDescendants) => {
     const result = database.complete(id, includeDescendants);
     announceNotesChanged();
     return result;
   });
-  ipcMain.handle("notes:toggle-flag", (_event, id) => database.toggleFlag(id));
-  ipcMain.handle("notes:promote", (_event, id) => {
-    const note = database.promote(id);
+  ipcMain.handle("notes:toggle-flag", (_event, id) => {
+    const note = database.write(() => database.toggleFlag(id));
     announceNotesChanged();
     return note;
   });
   ipcMain.handle("notes:completed-cleanup-counts", () => database.completedCleanupCounts());
   ipcMain.handle("notes:trash-completed", (_event, olderThanDays) => {
     const result = database.trashCompleted(olderThanDays);
-    announceNotesChanged();
-    return result;
-  });
-  ipcMain.handle("notes:trash-list", () => database.listTrash());
-  ipcMain.handle("notes:restore", (_event, id) => {
-    const result = database.restore(id);
     announceNotesChanged();
     return result;
   });
@@ -205,23 +197,6 @@ function registerIpc() {
     const result = database.purgeDeleted();
     announceNotesChanged();
     return result;
-  });
-  ipcMain.handle("notes:trash", (_event, id) => {
-    const result = database.trash(id);
-    announceNotesChanged();
-    return result;
-  });
-  ipcMain.handle("notes:events", (_event, id) => database.events(id));
-  ipcMain.handle("comments:list", (_event, noteId) => database.listComments(noteId));
-  ipcMain.handle("comments:add", (_event, noteId, bodyHtml) => {
-    const comment = database.addComment(noteId, bodyHtml);
-    announceNotesChanged();
-    return comment;
-  });
-  ipcMain.handle("comments:update", (_event, id, bodyHtml) => {
-    const comment = database.updateComment(id, bodyHtml);
-    announceNotesChanged();
-    return comment;
   });
   ipcMain.handle("comments:delete", (_event, id) => {
     const result = database.deleteComment(id);
@@ -253,19 +228,40 @@ function registerIpc() {
     if (result.canceled || !result.filePaths[0]) return { canceled: true };
     const payload = JSON.parse(fs.readFileSync(result.filePaths[0], "utf8"));
     database.importData(payload, replace);
+    announceNotesChanged();
     return { canceled: false };
   });
 }
 
+if (mcpMode && process.platform === "darwin") app.setActivationPolicy("prohibited");
 app.whenReady().then(() => {
-  database = new DittoDatabase(path.join(app.getPath("userData"), "ditto.sqlite"));
-  registerIpc();
+  const readonly = mcpMode && process.argv.includes("--read-only");
+  database = new DittoDatabase(path.join(app.getPath("userData"), "ditto.sqlite"), readonly);
+  const service = new DittoService(database);
+  if (mcpMode) {
+    const info = getAppInfo();
+    const server = startMcp(service, info.version + "+" + info.buildNumber, readonly);
+    const stop = () => { void server.close().finally(() => app.quit()); };
+    process.stdin.once("end", stop);
+    process.once("SIGTERM", stop);
+    return;
+  }
+  let version = database.dataVersion();
+  checkExternalChanges = () => {
+    const next = database.dataVersion();
+    if (version !== next) { version = next; announceNotesChanged(); }
+  };
+  const timer = setInterval(() => {
+    if (BrowserWindow.getAllWindows().some(w => w.isVisible())) checkExternalChanges();
+  }, 500);
+  app.once("before-quit", () => { isQuitting = true; clearInterval(timer); });
+  registerIpc(service);
   if (process.platform === "darwin") app.dock.hide();
   createWindow();
   createTray();
   globalShortcut.register("Alt+Space", showWindow);
-});
+}).catch(error => { console.error(error); app.exit(1); });
 
 app.on("activate", showWindow);
 app.on("window-all-closed", () => { /* Ditto fortsätter i Menu Bar/System Tray. */ });
-app.on("will-quit", () => globalShortcut.unregisterAll());
+app.on("will-quit", () => { database?.close(); if (!mcpMode) globalShortcut.unregisterAll(); });

@@ -1,7 +1,7 @@
 import Database from "better-sqlite3";
 import { randomUUID } from "crypto";
 import type { NoteInput } from "./types";
-import { decodeHtmlEntities, extractLinks, plainText } from "./link-utils";
+import { collectNoteLinks, decodeHtmlEntities, extractLinks, plainText } from "./link-utils";
 
 function normalizeContactPeople(values: string[] = []) {
   const people = new Map<string, string>();
@@ -15,12 +15,17 @@ function normalizeContactPeople(values: string[] = []) {
 export class DittoDatabase {
   private db: Database.Database;
 
-  constructor(path: string) {
-    this.db = new Database(path);
-    this.db.pragma("journal_mode = WAL");
+  constructor(path: string, readonly = false) {
+    this.db = new Database(path, { readonly, timeout: 5000 });
     this.db.pragma("foreign_keys = ON");
-    this.migrate();
+    if (readonly) return;
+    this.db.pragma("journal_mode = WAL");
+    this.write(() => this.migrate());
   }
+
+  write<T>(action: () => T): T { return this.db.transaction(action).immediate(); }
+  dataVersion() { return this.db.pragma("data_version", { simple: true }); }
+  close() { this.db.close(); }
 
   private migrate() {
     this.db.exec(`
@@ -41,6 +46,11 @@ export class DittoDatabase {
       CREATE INDEX IF NOT EXISTS idx_notes_parent ON notes(parent_id);
       CREATE INDEX IF NOT EXISTS idx_notes_status ON notes(status, deleted_at);
       CREATE INDEX IF NOT EXISTS idx_notes_due ON notes(due_at);
+      CREATE TRIGGER IF NOT EXISTS advance_note_revision AFTER UPDATE ON notes
+      WHEN NEW.updated_at <= OLD.updated_at
+      BEGIN
+        UPDATE notes SET updated_at=strftime('%Y-%m-%dT%H:%M:%fZ', OLD.updated_at, '+0.001 seconds') WHERE id=NEW.id;
+      END;
 
       CREATE TABLE IF NOT EXISTS sections (
         id TEXT PRIMARY KEY,
@@ -157,7 +167,8 @@ export class DittoDatabase {
       : [];
     const contactPeople = this.db.prepare("SELECT name FROM note_contacts WHERE note_id = ? ORDER BY sort_order, rowid").all(row.id) as { name: string }[];
     const links = this.db.prepare("SELECT url,text FROM links WHERE note_id = ? ORDER BY created_at,rowid").all(row.id) as { url: string; text: string | null }[];
-    const commentCount = (this.db.prepare("SELECT COUNT(*) AS count FROM note_comments WHERE note_id=?").get(row.id) as { count: number }).count;
+    const comments = this.db.prepare("SELECT body_html FROM note_comments WHERE note_id=? ORDER BY created_at DESC, rowid DESC")
+      .all(row.id) as { body_html: string }[];
     return {
       id: row.id,
       parentId: row.parent_id,
@@ -180,8 +191,8 @@ export class DittoDatabase {
         occurredAt: context.occurred_at,
       } : null,
       contactPeople: contactPeople.map(person => person.name),
-      links: links.map((link) => ({ url: link.url, text: link.text || null })),
-      commentCount,
+      links: collectNoteLinks(links, comments),
+      commentCount: comments.length,
     };
   }
 
@@ -636,12 +647,13 @@ export class DittoDatabase {
     return this.listComments(noteId).find(comment => comment.id === id)!;
   }
 
-  updateComment(id: string, bodyHtml: string) {
+  updateComment(id: string, bodyHtml: string, expectedUpdatedAt?: string) {
     const row = this.db.prepare(`SELECT nc.*,n.deleted_at FROM note_comments nc JOIN notes n ON n.id=nc.note_id WHERE nc.id=?`).get(id) as any;
     if (!row || row.deleted_at) throw new Error("Kommentaren hittades inte");
+    if (expectedUpdatedAt && expectedUpdatedAt !== row.updated_at) throw new Error("Kommentaren har ändrats. Läs in den sparade versionen.");
     const html = this.validateCommentHtml(bodyHtml);
     const text = plainText(html);
-    const now = new Date().toISOString();
+    const now = new Date(Math.max(Date.now(), Date.parse(row.updated_at) + 1)).toISOString();
     this.db.transaction(() => {
       this.db.prepare("UPDATE note_comments SET body_html=?,body_plain_text=?,updated_at=? WHERE id=?").run(html, text, now, id);
       this.db.prepare("UPDATE notes SET updated_at=? WHERE id=?").run(now, row.note_id);

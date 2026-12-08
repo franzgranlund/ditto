@@ -1,0 +1,82 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`MCP-kontrakt > behåller publicerade verktygsnamn, scheman och behörigheter 1`] = `
+{
+  "ditto_add_comment": [
+    "safe-write",
+    "e7a562927fa60da33529646916647cf3151c5fc4a63c9625aac5b34d966a8fdc",
+  ],
+  "ditto_create_note": [
+    "safe-write",
+    "30f1f50e213790dd9ea278777838999c5eb7c35883cc363de0709f735e320b85",
+  ],
+  "ditto_create_section": [
+    "safe-write",
+    "c37a74b02492b188c456668f1f91e0718eeb8098bb6e237434f64aab34a070c8",
+  ],
+  "ditto_get_note": [
+    "read",
+    "05b5fc8b40bbd128eb8bc62297624172bfa40d4e1d63dc23ecc112d49b359e2a",
+  ],
+  "ditto_get_note_history": [
+    "read",
+    "2123fdb4b8cae1dd6b276ecb644f51a755a924741d28e0a5c7dbcc0c64aa08f4",
+  ],
+  "ditto_list_comments": [
+    "read",
+    "8e940cad94004b66a3037249b1d5efd02da52f346338d4ef8a1db9321a6dcd86",
+  ],
+  "ditto_list_notes": [
+    "read",
+    "9754f14b5e7c1a4266df6a7bd2b0e6192da0a1a17b7b3737f24b978e78b11a7c",
+  ],
+  "ditto_list_sections": [
+    "read",
+    "421a5ee3676d7fd0721bca37e7616fb7acc51fb95130c1f456efc057fde9a303",
+  ],
+  "ditto_list_trash": [
+    "read",
+    "1d1481dc8844df2ef70bebd2d042904112d95f6f9b63530615d809e8d8a6f52c",
+  ],
+  "ditto_move_note_to_trash": [
+    "safe-write",
+    "0580019867ca96878153f155f79ef32d889d338cee735ff50de48c3d6555cc4e",
+  ],
+  "ditto_promote_note": [
+    "safe-write",
+    "05b5fc8b40bbd128eb8bc62297624172bfa40d4e1d63dc23ecc112d49b359e2a",
+  ],
+  "ditto_rename_section": [
+    "safe-write",
+    "9ee546426c58da8d4b59960c7abe619c742e437847fa82d0e9fe7965edeac7f2",
+  ],
+  "ditto_reorder_sections": [
+    "safe-write",
+    "55c4e5bf28997c09535f1714698761c09140214b9b908f04f0adfd1e0f3cde42",
+  ],
+  "ditto_restore_note": [
+    "safe-write",
+    "0580019867ca96878153f155f79ef32d889d338cee735ff50de48c3d6555cc4e",
+  ],
+  "ditto_search_notes": [
+    "read",
+    "42a2bcd0328cd6984489bcc7b97fb282c2ce55b6835536af7eb9740f8395201e",
+  ],
+  "ditto_set_note_flag": [
+    "safe-write",
+    "34289d8d4dbbbe092e9077db86caa100918659fe94d68b47e34b5b95e955fa22",
+  ],
+  "ditto_set_note_status": [
+    "safe-write",
+    "f3584f1b83c782acf78279cec555f85b801e43f6fcacdee281663d8ce36b659b",
+  ],
+  "ditto_update_comment": [
+    "safe-write",
+    "ac8d9f6a04b5a85dfc2ec5dc87c3a97025920dac75643c074b075c5041e2e350",
+  ],
+  "ditto_update_note": [
+    "safe-write",
+    "d88a8ad9f3984e22729ed699ca245a6eda12866a50c38ba28f96b35bdefd79c1",
+  ],
+}
+`;

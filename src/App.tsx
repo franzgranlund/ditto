@@ -60,7 +60,7 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [gallery, setGallery] = useState<{ images: string[]; index: number; title: string } | null>(null);
-  const [linkList, setLinkList] = useState<{ title: string; links: NoteLink[] } | null>(null);
+  const [linkNoteId, setLinkNoteId] = useState<string | null>(null);
   const [commentDialog, setCommentDialog] = useState<Note | null>(null);
   const [parentNote, setParentNote] = useState<Note | null>(null);
   const [theme, setTheme] = useState<ThemeId>(() => (localStorage.getItem("ditto-theme") as ThemeId) || "midnight");
@@ -148,6 +148,7 @@ export default function App() {
   }, [searchScope]);
 
   const roots = useMemo(() => notes.filter((note) => !note.parentId), [notes]);
+  const linkNote = notes.find(note => note.id === linkNoteId);
   const children = useMemo(() => {
     const map = new Map<string, Note[]>();
     notes.filter((note) => note.parentId).forEach((note) => map.set(note.parentId!, [...(map.get(note.parentId!) ?? []), note]));
@@ -231,6 +232,8 @@ export default function App() {
       setSelected(null);
       await load();
       notify(input.id ? "Anteckningen uppdaterades" : "Anteckningen skapades");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Anteckningen kunde inte sparas");
     } finally { setBusy(false); }
   };
 
@@ -423,7 +426,7 @@ export default function App() {
             onSearchPerson={searchForPerson}
             onToggle={toggle} onFlag={toggleFlag} onPromote={promote} onEdit={(item) => { setSelected(item); setEvents(null); }} onHistory={showHistory} onComments={setCommentDialog}
             onDelete={remove} onSubnote={(parent) => setDraft({ ...emptyDraft(), parentId: parent.id })}
-            onImages={(images, title) => setGallery({ images, index: 0, title })} onLinks={(links, title) => setLinkList({ links, title })} onOpenWindow={(item) => void window.ditto.openNoteWindow(item.id)} />)}</div>}
+            onImages={(images, title) => setGallery({ images, index: 0, title })} onLinks={setLinkNoteId} onOpenWindow={(item) => void window.ditto.openNoteWindow(item.id)} />)}</div>}
           </section>)}
           {!visible.length && <div className="empty"><div className="empty-check"><Check /></div><h2>Allt är klart</h2><p>Det finns inga anteckningar i den här vyn.</p><button className="primary" onClick={createNewNote}><Plus /> Skapa en anteckning</button></div>}
           </>}
@@ -431,7 +434,7 @@ export default function App() {
       </section>
     </main>
 
-    {(draft || selected) && <EditorPanel initial={draft ?? selected!} parentNote={parentNote} sections={sections} events={events} busy={busy}
+    {(draft || selected) && <EditorPanel key={(draft ?? selected)?.id ?? "new"} initial={draft ?? selected!} parentNote={parentNote} sections={sections} events={events} busy={busy}
       onClose={() => { if (externalMode) void window.ditto.closeWindow(); else { setDraft(null); setSelected(null); setEvents(null); } }} onSave={save} onHistory={selected ? () => showHistory(selected) : undefined}
       onDelete={selected ? () => remove(selected) : undefined}
       onOpenParent={parentNote ? () => { setDraft(null); setSelected(parentNote); setEvents(null); } : undefined}
@@ -447,8 +450,8 @@ export default function App() {
     {cleanupCounts && <CompletedCleanupDialog counts={cleanupCounts} busy={busy} onDelete={trashCompleted} onClose={() => setCleanupCounts(null)} />}
     {purgeTarget && <PermanentDeleteDialog count={purgeCount} noteTitle={purgeTarget === "all" ? undefined : purgeTarget.title} busy={busy} onConfirm={purgeTrash} onClose={() => setPurgeTarget(null)} />}
     {gallery && <ImageGallery title={gallery.title} images={gallery.images} index={gallery.index} onIndex={(index) => setGallery({ ...gallery, index })} onClose={() => setGallery(null)} />}
-    {linkList && <LinkListDialog title={linkList.title} links={linkList.links} onClose={() => setLinkList(null)} />}
-    {commentDialog && <CommentsDialog note={commentDialog} onClose={() => setCommentDialog(null)} />}
+    {linkNote && <LinkListDialog title={linkNote.title} links={linkNote.links} onClose={() => setLinkNoteId(null)} />}
+    {commentDialog && notes.some(n => n.id === commentDialog.id) && <CommentsDialog note={notes.find(n => n.id === commentDialog.id)!} onClose={() => setCommentDialog(null)} />}
     {toast && <div className="toast"><Check />{toast}</div>}
   </div>;
 }
@@ -575,6 +578,7 @@ function SettingsPanel({ sections, onSections, theme, onTheme, newNoteTarget, on
         <div className="metadata-order-heading"><strong>Ordning på information</strong><small>Dra eller använd pilarna för att ändra ordningen på anteckningskorten.</small></div>
         <MetadataOrderSettings order={listMetaOrder} onOrder={onListMetaOrder} />
         <hr />
+        {appInfo && <McpSettings info={appInfo} />}
         <div className="about-ditto">
           <img className="about-mark" src={dittoIcon} alt="" />
           <div>
@@ -586,6 +590,37 @@ function SettingsPanel({ sections, onSections, theme, onTheme, newNoteTarget, on
       </div>
     </aside>
   </div>;
+}
+
+function McpSettings({ info }: { info: AppInfo }) {
+  const [client, setClient] = useState<"claude" | "codex">("claude");
+  const [copied, setCopied] = useState("");
+  return <section className="mcp-settings"><h3>MCP-integration</h3>
+    <p>En ansluten klient kan läsa anteckningar, historik och papperskorg. Med skrivåtkomst kan den även redigera anteckningar, kommentarer och sektioner samt flytta anteckningar till papperskorgen.</p>
+    <p>Ditto {info.version} (build {info.buildNumber})</p><code>{info.command}</code>
+    <label className="mcp-client">MCP-klient
+      <select value={client} onChange={event => {
+        setClient(event.target.value === "codex" ? "codex" : "claude");
+        setCopied("");
+      }}>
+        <option value="claude">Claude Desktop (JSON)</option>
+        <option value="codex">Codex (TOML)</option>
+      </select>
+    </label>
+    {client === "codex" && <p>Lägg till ett av alternativen i <code>~/.codex/config.toml</code>. Om <code>[mcp_servers.ditto]</code> redan finns, ersätt det blocket.</p>}
+    {[true, false].map(readonly => {
+      const label = readonly ? "Läsåtkomst" : "Läs- och skrivåtkomst";
+      const args = [...info.args, "--mcp", ...(readonly ? ["--read-only"] : [])];
+      // JSON escapes also work in TOML basic strings. TOML additionally requires escaping DEL.
+      const config = client === "codex"
+        ? `[mcp_servers.ditto]\ncommand = ${JSON.stringify(info.command)}\nargs = ${JSON.stringify(args)}`.replace(/\x7f/g, "\\u007F")
+        : JSON.stringify({ mcpServers: { ditto: { command: info.command, args } } }, null, 2);
+      return <details key={label}><summary>{label}</summary><pre>{config}</pre>
+        <button type="button" className="secondary" onClick={async () => {
+          try { await navigator.clipboard.writeText(config); setCopied(label); }
+          catch { setCopied("Markera och kopiera konfigurationen ovan."); }
+        }}>Kopiera konfiguration</button></details>;
+    })}<small role="status">{copied && (copied.startsWith("Markera") ? copied : copied + " kopierad")}</small><hr /></section>;
 }
 
 const listMetaOptions: Record<ListMetaField, { label: string; icon: React.ReactNode }> = {
@@ -682,7 +717,7 @@ function SectionSettings({ sections, onSections }: { sections: Section[]; onSect
 }
 
 function NoteCard({ note, childMap, expandedIds, onExpand, showDescription, showImages, showContacts, metaOrder, pendingCompletions, countdownNow, onUndoCompletion, onSearchPerson, onToggle, onFlag, onPromote, onEdit, onHistory, onComments, onDelete, onSubnote, onImages, onLinks, onOpenWindow }: {
-  note: Note; childMap: Map<string, Note[]>; expandedIds: Set<string>; onExpand(id: string): void; showDescription: boolean; showImages: boolean; showContacts: boolean; metaOrder: ListMetaField[]; pendingCompletions: Record<string, PendingCompletion>; countdownNow: number; onUndoCompletion(id: string): void; onSearchPerson(person: string, scope: Exclude<SearchScope, "all">): void; onToggle(n: Note): void; onFlag(n: Note): void; onPromote(n: Note): void; onEdit(n: Note): void; onHistory(n: Note): void; onComments(n: Note): void; onDelete(n: Note): void; onSubnote(n: Note): void; onImages(images: string[], title: string): void; onLinks(links: NoteLink[], title: string): void; onOpenWindow(n: Note): void;
+  note: Note; childMap: Map<string, Note[]>; expandedIds: Set<string>; onExpand(id: string): void; showDescription: boolean; showImages: boolean; showContacts: boolean; metaOrder: ListMetaField[]; pendingCompletions: Record<string, PendingCompletion>; countdownNow: number; onUndoCompletion(id: string): void; onSearchPerson(person: string, scope: Exclude<SearchScope, "all">): void; onToggle(n: Note): void; onFlag(n: Note): void; onPromote(n: Note): void; onEdit(n: Note): void; onHistory(n: Note): void; onComments(n: Note): void; onDelete(n: Note): void; onSubnote(n: Note): void; onImages(images: string[], title: string): void; onLinks(noteId: string): void; onOpenWindow(n: Note): void;
 }) {
   const images = extractImageSources(note.bodyHtml);
   const children = childMap.get(note.id) ?? [];
@@ -705,7 +740,7 @@ function NoteCard({ note, childMap, expandedIds, onExpand, showDescription, show
         <div className="meta">
           {metaOrder.map(renderMetadata)}
           {note.parentId && <span className="subnote-label">Underanteckning</span>}
-          {note.links.length > 0 && <button type="button" className="links-meta" onClick={(event) => { event.stopPropagation(); onLinks(note.links, note.title); }}><Link2 />{note.links.length} {note.links.length === 1 ? "länk" : "länkar"}</button>}
+          {note.links.length > 0 && <button type="button" className="links-meta" onClick={(event) => { event.stopPropagation(); onLinks(note.id); }}><Link2 />{note.links.length} {note.links.length === 1 ? "länk" : "länkar"}</button>}
           {note.commentCount > 0 && <button type="button" className="comments-meta" onClick={(event) => { event.stopPropagation(); onComments(note); }}><MessageCircle />{note.commentCount} {note.commentCount === 1 ? "kommentar" : "kommentarer"}</button>}
         </div>
       </div>
@@ -774,6 +809,7 @@ function LinkListDialog({ title, links, onClose }: { title: string; links: NoteL
     <div className="link-list-dialog">
       <header><div><h2 id="link-list-title">Länkar</h2><p>{title} · {links.length} {links.length === 1 ? "länk" : "länkar"}</p></div><button type="button" onClick={onClose} aria-label="Stäng"><X /></button></header>
       <div className="link-list-items">
+        {!links.length && <p>Anteckningen har inga länkar.</p>}
         {links.map(link => <a key={link.url} href={link.url} target="_blank" rel="noreferrer"><Link2 /><span><strong>{linkTitle(link)}</strong><small>{link.url}</small></span><b>Öppna i webbläsaren <ExternalLink /></b></a>)}
       </div>
       <button type="button" className="secondary link-list-close" onClick={onClose}>Stäng</button>
@@ -930,11 +966,22 @@ function CommentEditor({ initialHtml = "", submitLabel, busy, onSave, onCancel }
 
 function CommentThread({ noteId }: { noteId: string }) {
   const [comments, setComments] = useState<NoteComment[]>([]);
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editing, setEditing] = useState<NoteComment | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const loadComments = async () => setComments(await window.ditto.listComments(noteId));
-  useEffect(() => { void loadComments().catch(() => setError("Kommentarerna kunde inte hämtas.")); }, [noteId]);
+  useEffect(() => {
+    let generation = 0;
+    const refresh = () => {
+      const request = ++generation;
+      void window.ditto.listComments(noteId).then(rows => {
+        if (request === generation) setComments(rows);
+      }).catch(() => { if (request === generation) setError("Kommentarerna kunde inte hämtas."); });
+    };
+    refresh();
+    const unsubscribe = window.ditto.onNotesChanged(refresh);
+    return () => { ++generation; unsubscribe(); };
+  }, [noteId]);
   const run = async (action: () => Promise<unknown>) => {
     setBusy(true);
     setError("");
@@ -944,14 +991,14 @@ function CommentThread({ noteId }: { noteId: string }) {
   };
   const add = async (bodyHtml: string) => run(() => window.ditto.addComment(noteId, bodyHtml));
   const update = async (comment: NoteComment, bodyHtml: string) => {
-    const saved = await run(() => window.ditto.updateComment(comment.id, bodyHtml));
-    if (saved) setEditingId(null);
+    const saved = await run(() => window.ditto.updateComment(comment.id, bodyHtml, comment.updatedAt));
+    if (saved) setEditing(null);
     return saved;
   };
   const remove = async (comment: NoteComment) => {
     if (!confirm("Radera kommentaren permanent? Det går inte att ångra.")) return;
     await run(() => window.ditto.deleteComment(comment.id));
-    if (editingId === comment.id) setEditingId(null);
+    if (editing?.id === comment.id) setEditing(null);
   };
   return <section className="comment-thread">
     <div className="comment-thread-heading"><div><h3>Kommentarer</h3><span>{comments.length}</span></div><p>Senaste kommentaren visas först.</p></div>
@@ -959,9 +1006,10 @@ function CommentThread({ noteId }: { noteId: string }) {
     {error && <p className="comment-error" role="alert">{error}</p>}
     <div className="comment-list">
       {comments.map(comment => <article className="comment-item" key={comment.id}>
-        {editingId === comment.id
-          ? <CommentEditor initialHtml={comment.bodyHtml} submitLabel="Spara kommentar" busy={busy} onSave={(html) => update(comment, html)} onCancel={() => setEditingId(null)} />
-          : <><div className="comment-body" onClick={openRichTextLink} dangerouslySetInnerHTML={{ __html: sanitizeHtml(comment.bodyHtml) }} /><footer><div><time>{formatDate(comment.createdAt, true)}</time>{comment.updatedAt !== comment.createdAt && <span>Redigerad {formatDate(comment.updatedAt, true)}</span>}</div><div><button type="button" disabled={busy} onClick={() => setEditingId(comment.id)}><Pencil /> Redigera</button><button type="button" className="comment-delete" disabled={busy} onClick={() => void remove(comment)}><Trash2 /> Ta bort</button></div></footer></>}
+        {editing?.id === comment.id
+          ? <>{editing.updatedAt !== comment.updatedAt && <p role="alert">Kommentaren har ändrats. <button type="button" onClick={() => setEditing(comment)}>Läs in sparad version</button></p>}
+            <CommentEditor initialHtml={editing.bodyHtml} submitLabel="Spara kommentar" busy={busy} onSave={(html) => update(editing, html)} onCancel={() => setEditing(null)} /></>
+          : <><div className="comment-body" onClick={openRichTextLink} dangerouslySetInnerHTML={{ __html: sanitizeHtml(comment.bodyHtml) }} /><footer><div><time>{formatDate(comment.createdAt, true)}</time>{comment.updatedAt !== comment.createdAt && <span>Redigerad {formatDate(comment.updatedAt, true)}</span>}</div><div><button type="button" disabled={busy} onClick={() => setEditing(comment)}><Pencil /> Redigera</button><button type="button" className="comment-delete" disabled={busy} onClick={() => void remove(comment)}><Trash2 /> Ta bort</button></div></footer></>}
       </article>)}
       {!comments.length && <div className="comment-empty"><MessageCircle /><p>Inga kommentarer ännu.</p></div>}
     </div>
@@ -1044,9 +1092,12 @@ function PeopleChipsInput({ label, people, input, suggestions, onInput, onPeople
   </div>;
 }
 
-function EditorPanel({ initial, parentNote, sections, events, busy, onClose, onSave, onHistory, onDelete, onOpenParent, onOpenWindow }: {
+function EditorPanel({ initial: opened, parentNote, sections, events, busy, onClose, onSave, onHistory, onDelete, onOpenParent, onOpenWindow }: {
   initial: NoteInput | Note; parentNote: Note | null; sections: Section[]; events: NoteEvent[] | null; busy: boolean; onClose(): void; onSave(n: NoteInput): void; onHistory?: () => void; onDelete?: () => void; onOpenParent?: () => void; onOpenWindow?: (note: NoteInput) => void;
 }) {
+  const [initial, setInitial] = useState(opened);
+  const [remote, setRemote] = useState<Note | null | undefined>();
+  const dirty = useRef(Boolean("expectedUpdatedAt" in opened && opened.expectedUpdatedAt));
   const [value, setValue] = useState<NoteInput>({ id: initial.id, parentId: initial.parentId, sectionId: initial.sectionId ?? null, draftStartedAt: "draftStartedAt" in initial ? initial.draftStartedAt : undefined, title: initial.title, bodyHtml: initial.bodyHtml, dueAt: initial.dueAt, context: initial.context, contactPeople: initial.contactPeople ?? [] });
   const [contactInput, setContactInput] = useState("");
   const [contextPersonInput, setContextPersonInput] = useState("");
@@ -1054,6 +1105,28 @@ function EditorPanel({ initial, parentNote, sections, events, busy, onClose, onS
   const [showContext, setShowContext] = useState(Boolean(initial.context));
   const editor = useRef<HTMLDivElement>(null);
   const formatting = useRichTextFormatting(editor);
+  const accept = (note: Note) => {
+    setInitial(note); setValue(note); setShowContext(Boolean(note.context));
+    setContactInput(""); setContextPersonInput(""); setRemote(undefined); dirty.current = false;
+  };
+  const revision = ("expectedUpdatedAt" in initial && initial.expectedUpdatedAt) || ("updatedAt" in initial ? initial.updatedAt : undefined);
+  const links = remote?.links ?? ("links" in initial ? initial.links : []);
+  useEffect(() => {
+    if (!initial.id) return;
+    const id = initial.id;
+    let request = 0;
+    const refresh = () => {
+      const current = ++request;
+      void window.ditto.getNote(id).then(note => {
+        if (request !== current || note?.updatedAt === revision) return;
+        if (!note || dirty.current) setRemote(note);
+        else accept(note);
+      });
+    };
+    refresh();
+    const unsubscribe = window.ditto.onNotesChanged(refresh);
+    return () => { ++request; unsubscribe(); };
+  }, [initial.id, revision]);
   useEffect(() => { if (editor.current) editor.current.innerHTML = sanitizeHtml(initial.bodyHtml); }, [initial]);
   useEffect(() => {
     let active = true;
@@ -1074,7 +1147,7 @@ function EditorPanel({ initial, parentNote, sections, events, busy, onClose, onS
   const currentInput = (): NoteInput => {
     const context = showContext && value.context ? { ...value.context, people: normalizeContactPeople([...(value.context.people ?? []), contextPersonInput]), occurredAt: value.context.occurredAt ? new Date(value.context.occurredAt).toISOString() : undefined } : null;
     const contactPeople = normalizeContactPeople([...(value.contactPeople ?? []), contactInput]);
-    return { ...value, bodyHtml: sanitizeHtml(editor.current?.innerHTML ?? ""), dueAt: value.dueAt ? new Date(value.dueAt).toISOString() : null, context, contactPeople };
+    return { id:value.id, parentId:value.parentId, sectionId:value.sectionId, title:value.title, expectedUpdatedAt:revision, bodyHtml: sanitizeHtml(editor.current?.innerHTML ?? ""), dueAt: value.dueAt ? new Date(value.dueAt).toISOString() : null, context, contactPeople };
   };
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
@@ -1086,7 +1159,11 @@ function EditorPanel({ initial, parentNote, sections, events, busy, onClose, onS
 
   return <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}><aside className="panel"><PanelHeader title={initial.id ? "Redigera anteckning" : initial.parentId ? "Ny underanteckning" : "Ny anteckning"} onClose={onClose} action={onOpenWindow ? <button type="button" className="move-window" onClick={() => onOpenWindow(currentInput())}><ExternalLink /> Flytta ut</button> : undefined} />
     {initial.parentId && <div className="parent-note-link"><span>Underanteckning till</span>{parentNote && onOpenParent ? <button type="button" onClick={onOpenParent}>{parentNote.title}<ChevronRight /></button> : <strong>Laddar huvudanteckning…</strong>}</div>}
-    <form onSubmit={submit} className="editor-form">
+    <form onSubmit={submit} className="editor-form" onInputCapture={() => { dirty.current = true; }} onChangeCapture={() => { dirty.current = true; }} onClickCapture={e => {
+      if ((e.target as HTMLElement).closest(".contact-person-chip,.people-suggestions,.editor-toolbar")) dirty.current = true;
+    }}>
+      {remote !== undefined && <div role="alert">{remote ? <>Anteckningen har ändrats av MCP eller i ett annat fönster. <button type="button" onClick={() => accept(remote)}>Läs in sparad version</button></> :
+        <>Anteckningen har tagits bort. <button type="button" onClick={() => onSave({...currentInput(),id:undefined,expectedUpdatedAt:undefined,parentId:null})}>Spara som ny anteckning</button></>}</div>}
       <label>Titel<input autoFocus required value={value.title} onChange={(e) => setValue({ ...value, title: e.target.value })} placeholder="Vad behöver du komma ihåg?" /></label>
       {initial.parentId
         ? <div className="inherited-section"><span>Sektion</span><strong><FolderOpen />{sections.find(section => section.id === (parentNote?.sectionId ?? initial.sectionId))?.name ?? "Utan sektion"}</strong><small>Ärvs automatiskt från huvudanteckningen.</small></div>
@@ -1134,7 +1211,7 @@ function EditorPanel({ initial, parentNote, sections, events, busy, onClose, onS
       </div>
       {"commentCount" in initial && <CommentThread noteId={initial.id!} />}
       <label>Deadline<input type="datetime-local" value={toDateTimeInput(value.dueAt ?? null)} onChange={(e) => setValue({ ...value, dueAt: e.target.value || null })} /></label>
-      {"links" in initial && initial.links.length > 0 && <section className="links-section"><h3><Link2 /> Länkar</h3>{initial.links.map(link => <a key={link.url} href={link.url} target="_blank" rel="noreferrer"><span><strong>{linkTitle(link)}</strong><small>{link.url}</small></span><ExternalLink /></a>)}</section>}
+      {links.length > 0 && <section className="links-section"><h3><Link2 /> Länkar</h3>{links.map(link => <a key={link.url} href={link.url} target="_blank" rel="noreferrer"><span><strong>{linkTitle(link)}</strong><small>{link.url}</small></span><ExternalLink /></a>)}</section>}
       {"createdAt" in initial && <div className="timestamps"><span>Skapad {formatDate(initial.createdAt, true)}</span><span>Uppdaterad {formatDate(initial.updatedAt, true)}</span></div>}
       <footer>{onDelete && <button type="button" className="delete" onClick={onDelete}><Trash2 /> Flytta till papperskorgen</button>}<div className="footer-spacer" />{onHistory && <button type="button" className="secondary" onClick={onHistory}><History /> Historik</button>}<button type="button" className="secondary" onClick={onClose}>Avbryt</button><button className="primary" disabled={busy || !value.title.trim()}>{busy ? "Sparar…" : "Spara"}</button></footer>
     </form>

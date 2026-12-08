@@ -1,5 +1,23 @@
 # Changelog
 
+## Ditto 2026.12.8 (build 11) — 8 december 2026
+
+### Nytt sedan build 10
+
+- Länkar i sparade kommentarer visas under **Redigera anteckning → Länkar** och ingår i anteckningskortets länkräknare och länkdialog.
+- Varje URL visas en gång. Dittos länklista använder anteckningens länktext i första hand och hämtar annars länktext från den senaste kommentaren som har en.
+- Länkräknaren, länkdialogen och redigeraren uppdateras när en kommentar läggs till, ändras eller tas bort, även via MCP. Osparade utkast bevaras.
+
+## Ditto 2026.12.7 (build 10) — 7 december 2026
+
+### Nytt sedan build 9
+
+- Inbyggt MCP-stöd via STDIO. MCP-klienten kan starta Ditto i bakgrunden och använda samma anteckningar även när Ditto är avslutat.
+- Under **Inställningar → MCP-integration** kan du välja **Codex (TOML)** eller **Claude Desktop (JSON)** och kopiera konfigurationen för läsåtkomst eller läs- och skrivåtkomst.
+- Med skrivåtkomst kan klienten bland annat skapa och redigera anteckningar och kommentarer, hantera sektioner samt flytta anteckningar till papperskorgen och återställa dem.
+- Öppna Ditto-fönster uppdaterar listor, sökresultat, räknare och kommentarer automatiskt när en MCP-klient sparar ändringar.
+- Vid samtidiga ändringar bevaras lokala utkast. Du kan läsa in den sparade versionen eller spara utkastet som en ny anteckning om originalet har flyttats till papperskorgen.
+
 ## Ditto 2026.12.4 (build 9) — 4 december 2026
 
 ### Nytt
