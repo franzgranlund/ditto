@@ -6,9 +6,9 @@ import {
 import type { AppInfo, ContextType, ListMetaField, Note, NoteComment, NoteEvent, NoteInput, NoteLink, SearchScope, SearchStatus, Section } from "./types";
 import { completionCountdownSeconds, contextLabels, DEFAULT_LIST_META_ORDER, extractImageSources, filterPeopleSuggestions, formatDate, groupNotesBySection, isOverdue, normalizeContactPeople, normalizeListMetaOrder, sanitizeHtml, toDateTimeInput, UNSECTIONED_ID } from "./lib";
 import dittoIcon from "../build/icon-ui.png";
+import { Changelog } from "./Changelog";
 
 type Filter = "open" | "overdue" | "completed" | "all" | "flagged" | "trash";
-type ThemeId = "arctic" | "sage" | "coral" | "midnight";
 type NewNoteTarget = "main" | "external";
 type CompletionDelay = 0 | 3 | 5 | 10;
 type PendingCompletion = { deadline: number; finalizing: boolean; childCount: number; includeChildren: boolean };
@@ -25,12 +25,38 @@ const storedListMetaOrder = (): ListMetaField[] => {
   catch { return [...DEFAULT_LIST_META_ORDER]; }
 };
 
-const themes: { id: ThemeId; name: string; description: string; colors: string[] }[] = [
+const themes = [
   { id: "arctic", name: "Arctic Blue", description: "Klar och produktiv", colors: ["#2563EB", "#EFF6FF", "#F8FAFC", "#172033"] },
   { id: "sage", name: "Modern Sage", description: "Lugn och mänsklig", colors: ["#16856B", "#E7F5F0", "#F7F9F6", "#1D2B27"] },
   { id: "coral", name: "Warm Coral", description: "Energisk och varm", colors: ["#E45745", "#FFF0EC", "#FAF8F5", "#2D2523"] },
   { id: "midnight", name: "Midnight Violet", description: "Mörk och fokuserad", colors: ["#A78BFA", "#27233A", "#161521", "#F4F2FF"] },
-];
+  { id: "coolors-fiery-ocean", name: "Fiery Ocean", description: "Havsblått och vinrött", colors: ["#780000", "#C1121F", "#FDF0D5", "#003049", "#669BBC"] },
+  { id: "coolors-black-gold", name: "Black & Gold Elegance", description: "Midnattsblått och guld", colors: ["#000000", "#14213D", "#FCA311", "#E5E5E5", "#FFFFFF"] },
+  { id: "coolors-earthy-forest", name: "Earthy Forest Hues", description: "Skogsgrönt och stenbeige", colors: ["#DAD7CD", "#A3B18A", "#588157", "#3A5A40", "#344E41"] },
+  { id: "coolors-fresh-greens", name: "Fresh Greens", description: "Lövgrönt och krämvitt", colors: ["#386641", "#6A994E", "#A7C957", "#F2E8CF", "#BC4749"] },
+  { id: "coolors-olive-garden", name: "Olive Garden Feast", description: "Olivgrönt och koppar", colors: ["#606C38", "#283618", "#FEFAE0", "#DDA15E", "#BC6C25"] },
+  { id: "coolors-ocean-blue", name: "Ocean Blue Serenity", description: "Isblått och marinblått", colors: ["#03045E", "#023E8A", "#0077B6", "#0096C7", "#00B4D8", "#48CAE4", "#90E0EF", "#ADE8F4", "#CAF0F8"] },
+  { id: "coolors-sunny-beach", name: "Sunny Beach Day", description: "Turkost och solgult", colors: ["#264653", "#2A9D8F", "#E9C46A", "#F4A261", "#E76F51"] },
+  { id: "coolors-summer-ocean", name: "Summer Ocean Breeze", description: "Havsblått och korallrött", colors: ["#E63946", "#F1FAEE", "#A8DADC", "#457B9D", "#1D3557"] },
+  { id: "coolors-golden-fields", name: "Golden Summer Fields", description: "Sandbeige och dämpat grönt", colors: ["#CCD5AE", "#E9EDC9", "#FEFAE0", "#FAEDCD", "#D4A373"] },
+  { id: "coolors-dark-sunset", name: "Dark Sunset", description: "Vinrött och bärnsten", colors: ["#335C67", "#FFF3B0", "#E09F3E", "#9E2A2B", "#540B0E"] },
+  { id: "coolors-ocean-breeze", name: "Ocean Breeze", description: "Djupblått och cyantoner", colors: ["#03045E", "#0077B6", "#00B4D8", "#90E0EF", "#CAF0F8"] },
+  { id: "coolors-rose-petal", name: "Rose Petal", description: "Rosenrosa och ljusblått", colors: ["#880D1E", "#DD2D4A", "#F26A8D", "#F49CBB", "#CBEEF3"] },
+  { id: "coolors-fiery-red", name: "Fiery Red Sunset", description: "Midnattsblått och eldorange", colors: ["#03071E", "#370617", "#6A040F", "#9D0208", "#D00000", "#DC2F02", "#E85D04", "#F48C06", "#FAA307", "#FFBA08"] },
+  { id: "coolors-bold-berry", name: "Bold Berry", description: "Bärtoner och persika", colors: ["#F9DBBD", "#FFA5AB", "#DA627D", "#A53860", "#450920"] },
+  { id: "coolors-cherry-bloom", name: "Cherry Blossom Bloom", description: "Körsbärsrött och puderrosa", colors: ["#590D22", "#800F2F", "#A4133C", "#C9184A", "#FF4D6D", "#FF758F", "#FF8FA3", "#FFB3C1", "#FFCCD5", "#FFF0F3"] },
+  { id: "coolors-ocean-sunset-gold", name: "Ocean Sunset", description: "Djup turkos och guld", colors: ["#177E89", "#084C61", "#DB3A34", "#FFC857", "#323031"] },
+  { id: "coolors-refreshing-summer", name: "Refreshing Summer Fun", description: "Himmelsblått och apelsin", colors: ["#8ECAE6", "#219EBC", "#023047", "#FFB703", "#FB8500"] },
+  { id: "coolors-mystic-garden", name: "Mystic Garden", description: "Aubergine och silvergrönt", colors: ["#BFC3BA", "#A9ACA9", "#60495A", "#3F3244", "#2F2235"] },
+  { id: "coolors-bold-hues", name: "Bold Hues", description: "Indigo, magenta och cyan", colors: ["#F72585", "#7209B7", "#3A0CA3", "#4361EE", "#4CC9F0"] },
+  { id: "coolors-ocean-sunset-peach", name: "Ocean Sunset", description: "Skifferblått och persika", colors: ["#355070", "#6D597A", "#B56576", "#E56B6F", "#EAAC8B"] },
+  { id: "coolors-neutral-earth", name: "Neutral Earth Tones", description: "Jordbrunt och blågrått", colors: ["#0A0908", "#22333B", "#EAE0D5", "#C6AC8F", "#5E503F"] },
+  { id: "coolors-beach-sunset", name: "Beach Sunset", description: "Havsblått och mint", colors: ["#BEE9E8", "#62B6CB", "#1B4965", "#CAE9FF", "#5FA8D3"] },
+  { id: "coolors-soft-sand", name: "Soft Sand", description: "Sand och varm greige", colors: ["#EDEDE9", "#D6CCC2", "#F5EBE0", "#E3D5CA", "#D5BDAF"] },
+  { id: "coolors-earthy-tones", name: "Earthy Tones", description: "Olivgrönt och varm ockra", colors: ["#F0EAD2", "#DDE5B6", "#ADC178", "#A98467", "#6C584C"] },
+] as const;
+
+type ThemeId = typeof themes[number]["id"];
 
 const emptyDraft = (): NoteInput => ({ title: "", bodyHtml: "", dueAt: null, context: null, contactPeople: [], parentId: null, sectionId: null, draftStartedAt: new Date().toISOString() });
 function storedCollapsedSections() {
@@ -63,7 +89,10 @@ export default function App() {
   const [linkNoteId, setLinkNoteId] = useState<string | null>(null);
   const [commentDialog, setCommentDialog] = useState<Note | null>(null);
   const [parentNote, setParentNote] = useState<Note | null>(null);
-  const [theme, setTheme] = useState<ThemeId>(() => (localStorage.getItem("ditto-theme") as ThemeId) || "midnight");
+  const [theme, setTheme] = useState<ThemeId>(() => {
+    const savedTheme = localStorage.getItem("ditto-theme");
+    return themes.find(option => option.id === savedTheme)?.id ?? "midnight";
+  });
   const [newNoteTarget, setNewNoteTarget] = useState<NewNoteTarget>(() => (localStorage.getItem("ditto-new-note-target") as NewNoteTarget) || "main");
   const [completionDelay, setCompletionDelay] = useState<CompletionDelay>(storedCompletionDelay);
   const [appInfo, setAppInfo] = useState<AppInfo | null>(null);
@@ -533,23 +562,58 @@ function PermanentDeleteDialog({ count, noteTitle, busy, onConfirm, onClose }: {
   </div>;
 }
 
+function ThemePreview({ theme }: { theme: ThemeId }) {
+  return <span className="theme-preview" data-theme={theme} aria-hidden="true">
+    <span className="preview-sidebar" />
+    <span className="preview-content"><i /><i /><i /></span>
+  </span>;
+}
+
+function ThemePicker({ theme, onTheme }: { theme: ThemeId; onTheme(theme: ThemeId): void }) {
+  const titleId = useId();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const selected = useRef<HTMLButtonElement>(null);
+  const active = themes.find(option => option.id === theme);
+  const open = () => {
+    dialog.current?.showModal();
+    selected.current?.focus();
+  };
+  const close = () => dialog.current?.close();
+
+  return <>
+    <div className="theme-summary">
+      <ThemePreview theme={theme} />
+      <span className="theme-info"><strong>{active?.name}</strong><small>{active?.description}</small></span>
+      <button ref={trigger} type="button" className="secondary" aria-haspopup="dialog" onClick={open}>Byt tema</button>
+    </div>
+    <dialog ref={dialog} className="link-list-dialog theme-dialog" aria-labelledby={titleId}
+      onClose={() => trigger.current?.focus({ preventScroll: true })}>
+      <header>
+        <div><h2 id={titleId}>Välj färgtema</h2><p>Temat ändras direkt när du väljer det.</p></div>
+        <button type="button" aria-label="Stäng temaväljaren" onClick={close}><X /></button>
+      </header>
+      <div className="theme-grid">
+        {themes.map(option => <button key={option.id} ref={theme === option.id ? selected : undefined} type="button"
+          className={`theme-option ${theme === option.id ? "selected" : ""}`} onClick={() => onTheme(option.id)} aria-pressed={theme === option.id}>
+          <ThemePreview theme={option.id} />
+          <span className="theme-info"><strong>{option.name}</strong><small>{option.description}</small></span>
+          <span className="theme-swatches" aria-hidden="true">{option.colors.map(color => <i key={color} style={{ background: color }} />)}</span>
+          {theme === option.id && <span className="selected-check" aria-hidden="true"><Check /></span>}
+        </button>)}
+      </div>
+      <button type="button" className="secondary link-list-close" onClick={close}>Klar</button>
+    </dialog>
+  </>;
+}
+
 function SettingsPanel({ sections, onSections, theme, onTheme, newNoteTarget, onNewNoteTarget, completionDelay, onCompletionDelay, showListDescription, onShowListDescription, showListImages, onShowListImages, showListContacts, onShowListContacts, listMetaOrder, onListMetaOrder, appInfo, onClose }: { sections: Section[]; onSections(sections: Section[]): void; theme: ThemeId; onTheme(theme: ThemeId): void; newNoteTarget: NewNoteTarget; onNewNoteTarget(target: NewNoteTarget): void; completionDelay: CompletionDelay; onCompletionDelay(delay: CompletionDelay): void; showListDescription: boolean; onShowListDescription(value: boolean): void; showListImages: boolean; onShowListImages(value: boolean): void; showListContacts: boolean; onShowListContacts(value: boolean): void; listMetaOrder: ListMetaField[]; onListMetaOrder(order: ListMetaField[]): void; appInfo: AppInfo | null; onClose(): void }) {
   return <div className="scrim" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
     <aside className="panel settings-panel">
       <PanelHeader title="Inställningar" onClose={onClose} />
       <div className="settings-content">
-        <div className="settings-heading"><Palette /><div><h3>Färgtema</h3><p>Välj hur Ditto ska se ut. Ändringen sparas automatiskt.</p></div></div>
-        <div className="theme-grid">
-          {themes.map(option => <button key={option.id} className={`theme-option ${theme === option.id ? "selected" : ""}`} onClick={() => onTheme(option.id)} aria-pressed={theme === option.id}>
-            <div className={`theme-preview ${option.id}`}>
-              <span className="preview-sidebar" />
-              <span className="preview-content"><i /><i /><i /></span>
-            </div>
-            <span className="theme-info"><strong>{option.name}</strong><small>{option.description}</small></span>
-            <span className="theme-swatches" aria-hidden="true">{option.colors.map(color => <i key={color} style={{ background: color }} />)}</span>
-            {theme === option.id && <span className="selected-check"><Check /></span>}
-          </button>)}
-        </div>
+        <div className="settings-heading"><Palette /><div><h3>Färgtema</h3></div></div>
+        <ThemePicker theme={theme} onTheme={onTheme} />
         <hr />
         <div className="settings-heading"><FolderOpen /><div><h3>Sektioner</h3><p>Skapa sektioner och bestäm i vilken ordning de visas.</p></div></div>
         <SectionSettings sections={sections} onSections={onSections} />
@@ -584,6 +648,7 @@ function SettingsPanel({ sections, onSections, theme, onTheme, newNoteTarget, on
           <div>
             <h3>Om Ditto</h3>
             <p>{appInfo ? `Ditto ${appInfo.version} (build ${appInfo.buildNumber})` : "Läser versionsinformation…"}</p>
+            <Changelog />
             <p className="copyright-notice">Copyright Franz Granlund</p>
           </div>
         </div>
@@ -593,34 +658,67 @@ function SettingsPanel({ sections, onSections, theme, onTheme, newNoteTarget, on
 }
 
 function McpSettings({ info }: { info: AppInfo }) {
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
   const [client, setClient] = useState<"claude" | "codex">("claude");
   const [copied, setCopied] = useState("");
-  return <section className="mcp-settings"><h3>MCP-integration</h3>
-    <p>En ansluten klient kan läsa anteckningar, historik och papperskorg. Med skrivåtkomst kan den även redigera anteckningar, kommentarer och sektioner samt flytta anteckningar till papperskorgen.</p>
-    <p>Ditto {info.version} (build {info.buildNumber})</p><code>{info.command}</code>
-    <label className="mcp-client">MCP-klient
-      <select value={client} onChange={event => {
-        setClient(event.target.value === "codex" ? "codex" : "claude");
-        setCopied("");
-      }}>
-        <option value="claude">Claude Desktop (JSON)</option>
-        <option value="codex">Codex (TOML)</option>
-      </select>
-    </label>
-    {client === "codex" && <p>Lägg till ett av alternativen i <code>~/.codex/config.toml</code>. Om <code>[mcp_servers.ditto]</code> redan finns, ersätt det blocket.</p>}
-    {[true, false].map(readonly => {
-      const label = readonly ? "Läsåtkomst" : "Läs- och skrivåtkomst";
-      const args = [...info.args, "--mcp", ...(readonly ? ["--read-only"] : [])];
-      // JSON escapes also work in TOML basic strings. TOML additionally requires escaping DEL.
-      const config = client === "codex"
-        ? `[mcp_servers.ditto]\ncommand = ${JSON.stringify(info.command)}\nargs = ${JSON.stringify(args)}`.replace(/\x7f/g, "\\u007F")
-        : JSON.stringify({ mcpServers: { ditto: { command: info.command, args } } }, null, 2);
-      return <details key={label}><summary>{label}</summary><pre>{config}</pre>
-        <button type="button" className="secondary" onClick={async () => {
-          try { await navigator.clipboard.writeText(config); setCopied(label); }
-          catch { setCopied("Markera och kopiera konfigurationen ovan."); }
-        }}>Kopiera konfiguration</button></details>;
-    })}<small role="status">{copied && (copied.startsWith("Markera") ? copied : copied + " kopierad")}</small><hr /></section>;
+  useEffect(() => {
+    void window.ditto.getMcpEnabled().then(setEnabled).catch(() => setError("MCP-inställningen kunde inte läsas."));
+  }, []);
+  const changeEnabled = async (value: boolean) => {
+    setSaving(true);
+    setError("");
+    try {
+      await window.ditto.setMcpEnabled(value);
+      setEnabled(value);
+      setCopied("");
+    } catch {
+      setError("MCP-inställningen kunde inte sparas. Försök igen.");
+    } finally {
+      setSaving(false);
+    }
+  };
+  return <section className="mcp-settings">
+    <div className="settings-heading"><Link2 /><div><h3>MCP-integration</h3><p>Ge en lokal klient åtkomst till dina Ditto-anteckningar.</p></div></div>
+    <div className="list-preferences">
+      <label className="preference-row">
+        <span><strong>Aktivera MCP</strong></span>
+        <input type="checkbox" role="switch" checked={enabled === true} disabled={enabled === null || saving}
+          onChange={event => void changeEnabled(event.target.checked)} />
+        <i aria-hidden="true" />
+      </label>
+      {error && <p className="mcp-settings-error section-error" role="alert">{error}</p>}
+      {enabled && <div className="mcp-config">
+        <p>En ansluten klient kan läsa anteckningar, historik och papperskorg. Med skrivåtkomst kan den även redigera anteckningar, kommentarer och sektioner samt flytta anteckningar till papperskorgen.</p>
+        <p>Ditto {info.version} (build {info.buildNumber})</p><code>{info.command}</code>
+        <label className="mcp-client">MCP-klient
+          <select value={client} onChange={event => {
+            setClient(event.target.value === "codex" ? "codex" : "claude");
+            setCopied("");
+          }}>
+            <option value="claude">Claude Desktop (JSON)</option>
+            <option value="codex">Codex (TOML)</option>
+          </select>
+        </label>
+        {client === "codex" && <p>Lägg till ett av alternativen i <code>~/.codex/config.toml</code>. Om <code>[mcp_servers.ditto]</code> redan finns, ersätt det blocket.</p>}
+        {[true, false].map(readonly => {
+          const label = readonly ? "Läsåtkomst" : "Läs- och skrivåtkomst";
+          const args = [...info.args, "--mcp", ...(readonly ? ["--read-only"] : [])];
+          // JSON escapes also work in TOML basic strings. TOML additionally requires escaping DEL.
+          const config = client === "codex"
+            ? `[mcp_servers.ditto]\ncommand = ${JSON.stringify(info.command)}\nargs = ${JSON.stringify(args)}`.replace(/\x7f/g, "\\u007F")
+            : JSON.stringify({ mcpServers: { ditto: { command: info.command, args } } }, null, 2);
+          return <details key={label}><summary>{label}</summary><pre>{config}</pre>
+            <button type="button" className="secondary" onClick={async () => {
+              try { await navigator.clipboard.writeText(config); setCopied(label); }
+              catch { setCopied("Markera och kopiera konfigurationen ovan."); }
+            }}>Kopiera konfiguration</button></details>;
+        })}<small role="status">{copied && (copied.startsWith("Markera") ? copied : copied + " kopierad")}</small>
+      </div>}
+    </div>
+    <hr />
+  </section>;
 }
 
 const listMetaOptions: Record<ListMetaField, { label: string; icon: React.ReactNode }> = {

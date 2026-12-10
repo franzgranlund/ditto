@@ -1,6 +1,6 @@
 {
   "name": "ditto",
-  "version": "2026.12.8",
+  "version": "2026.12.10",
   "private": true,
   "description": "Snabba anteckningar för macOS och Windows",
   "main": "dist-electron/main.js",
@@ -51,9 +51,9 @@
       "output": "release"
     },
     "afterPack": "scripts/after-pack.cjs",
-    "buildVersion": "11",
+    "buildVersion": "17",
     "extraMetadata": {
-      "buildNumber": "11"
+      "buildNumber": "17"
     },
     "files": [
       "dist/**/*",

@@ -34,7 +34,7 @@ Användardata sparas i operativsystemets appdatakatalog i `ditto.sqlite`. Bilder
 
 ## MCP via STDIO
 
-Öppna **Inställningar → MCP-integration** och kopiera konfigurationen för läsåtkomst eller läs- och skrivåtkomst till din MCP-klient. Klienten startar Ditto med `--mcp`. Efter en uppdatering av Ditto får klienten den nya serverversionen vid nästa anslutning.
+Öppna **Inställningar → MCP-integration** och slå på **Aktivera MCP**. Välj klient och kopiera konfigurationen för läsåtkomst eller läs- och skrivåtkomst. Klienten startar Ditto med `--mcp`. Efter en uppdatering av Ditto får klienten den nya serverversionen vid nästa anslutning.
 
 För en deluppdatering läser klienten anteckningen med `ditto_get_note` och skickar dess `id`, `updatedAt` och de ändrade fälten till `ditto_update_note`. Vid en konflikt hämtar klienten den nya versionen före nästa ändring.
 

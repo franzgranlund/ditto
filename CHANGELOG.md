@@ -1,5 +1,42 @@
 # Changelog
 
+## Ditto 2026.12.10 (build 17) — 10 december 2026
+
+- Uppdaterade beskrivningen av färgtemana i ändringsloggen.
+
+## Ditto 2026.12.10 (build 16) — 10 december 2026
+
+### Nytt sedan build 15
+
+- Lade till 24 ljusa och mörka teman. Totalt finns nu 28 teman att välja bland, med en förhandsvisning och palettens färgprover för varje tema.
+- **Inställningar → Färgtema** visar det aktiva temat i en kompakt förhandsvisning. **Byt tema** öppnar en separat dialog där du kan prova flera teman och se ändringen direkt. Valet sparas automatiskt.
+
+## Ditto 2026.12.8 (build 15) — 8 december 2026
+
+### Nytt sedan build 14
+
+- När du väljer **Ny anteckning** i menyraden på macOS öppnas anteckningsfönstret i förgrunden, även när Dittos huvudfönster är dolt.
+
+## Ditto 2026.12.8 (build 14) — 8 december 2026
+
+### Nytt sedan build 13
+
+- När du öppnar Ditto från Finder medan en MCP-process redan körs visas huvudfönstret nu i förgrunden, även om andra appar är öppna.
+
+## Ditto 2026.12.8 (build 13) — 8 december 2026
+
+### Nytt sedan build 12
+
+- Rättade ett startfel på macOS där en redan aktiv MCP-process kunde ta emot öppningsförfrågan och lämna Ditto utan huvudfönster eller menyradsikon. Nu startas den vanliga appen, eller så visas huvudfönstret om den redan körs.
+
+## Ditto 2026.12.8 (build 12) — 8 december 2026
+
+### Nytt sedan build 11
+
+- Under **Inställningar → MCP-integration** kan du nu slå på och av MCP. MCP är av som standard, även vid uppdatering. När det är av spärras nya anslutningar och nya verktygsanrop från redan anslutna klienter.
+- MCP-inställningarna följer nu samma stil som övriga inställningar. De kopierbara konfigurationerna för Codex och Claude Desktop visas när MCP är på.
+- Under **Inställningar → Om Ditto** öppnar **Visa ändringslogg** hela versionshistoriken i en rullningsbar dialog. Ändringsloggen fungerar offline.
+
 ## Ditto 2026.12.8 (build 11) — 8 december 2026
 
 ### Nytt sedan build 10

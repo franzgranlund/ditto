@@ -3,6 +3,7 @@ import type { DittoService } from "./service";
 
 // Each renderer entry point must map to a registered tool or an explicit exclusion.
 export const coverage = {
+  getMcpEnabled: "ui-only", setMcpEnabled: "ui-only",
   getAppInfo:"ui-only", listNotes:"ditto_list_notes", listPeople:"ui-only",
   listSections:"ditto_list_sections", createSection:"ditto_create_section",
   renameSection:"ditto_rename_section", reorderSections:"ditto_reorder_sections", deleteSection:"destructive",

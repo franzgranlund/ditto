@@ -1,10 +1,12 @@
 import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, shell, Tray } from "electron";
 import path from "path";
+import { spawn } from "node:child_process";
 import fs from "fs";
 import { randomUUID } from "crypto";
 import { DittoDatabase } from "./database";
 import { DittoService } from "./service";
 import { startMcp } from "./mcp";
+import { MCP_DISABLED, readMcpEnabled, saveMcpEnabled } from "./mcp-preference";
 
 const mcpMode = process.argv.includes("--mcp");
 let checkExternalChanges = () => {};
@@ -21,8 +23,9 @@ const trayPngBase64 = "iVBORw0KGgoAAAANSUhEUgAAACQAAAAkCAYAAADhAJiYAAAAcUlEQVR4n
 function updateAppSwitcherVisibility() {
   const visibleWindows = BrowserWindow.getAllWindows().filter(browserWindow => !browserWindow.isDestroyed() && browserWindow.isVisible());
   if (process.platform === "darwin") {
-    if (visibleWindows.length > 0) void app.dock.show();
-    else app.dock.hide();
+    if (visibleWindows.length > 0) {
+      if (!app.dock.isVisible()) void app.dock.show();
+    } else app.dock.hide();
   } else {
     for (const browserWindow of visibleWindows) browserWindow.setSkipTaskbar(false);
   }
@@ -35,11 +38,20 @@ function trackWindowVisibility(browserWindow: BrowserWindow) {
   browserWindow.on("closed", updateAppSwitcherVisibility);
 }
 
-function showWindow() {
-  if (!window) return;
-  window.show();
-  window.focus();
+async function showAndFocusWindow(browserWindow: BrowserWindow) {
+  // Restore regular app activation before asking macOS to bring the window forward.
+  if (process.platform === "darwin" && !app.dock.isVisible()) await app.dock.show();
+  if (browserWindow.isDestroyed() || isQuitting) return;
+  if (browserWindow.isMinimized()) browserWindow.restore();
+  browserWindow.show();
+  // Finder and the tray menu can open a window while Ditto is in the background.
+  if (process.platform === "darwin") app.focus({ steal: true });
+  browserWindow.focus();
   updateAppSwitcherVisibility();
+}
+
+function showWindow() {
+  if (window) void showAndFocusWindow(window);
 }
 
 function createWindow() {
@@ -109,11 +121,7 @@ function createNoteWindow(noteId: string | null, draft?: unknown) {
     if (draftToken) fileQuery.draftToken = draftToken;
     void noteWindow.loadFile(path.join(__dirname, "../dist/index.html"), { query: fileQuery });
   }
-  noteWindow.once("ready-to-show", () => {
-    noteWindow.show();
-    noteWindow.focus();
-    updateAppSwitcherVisibility();
-  });
+  noteWindow.once("ready-to-show", () => { void showAndFocusWindow(noteWindow); });
   noteWindow.once("closed", () => { if (draftToken) externalDrafts.delete(draftToken); });
 }
 
@@ -147,6 +155,11 @@ function createTray() {
 }
 
 function registerIpc(service: DittoService) {
+  ipcMain.handle("mcp:get-enabled", () => readMcpEnabled(app.getPath("userData")));
+  ipcMain.handle("mcp:set-enabled", (_event, enabled: unknown) => {
+    if (typeof enabled !== "boolean") throw new Error("Ogiltigt MCP-läge");
+    saveMcpEnabled(app.getPath("userData"), enabled);
+  });
   for (const [name, operation] of Object.entries(service.tools)) {
     ipcMain.handle(name, (_event, args) => {
       const result = service.invoke(name as keyof typeof service.tools, args);
@@ -234,13 +247,39 @@ function registerIpc(service: DittoService) {
 }
 
 if (mcpMode && process.platform === "darwin") app.setActivationPolicy("prohibited");
-app.whenReady().then(() => {
+// Finder can send its reopen event to any running copy of the bundle, including
+// a headless MCP server. Only interactive processes participate in this lock.
+const ownsUi = !mcpMode && (process.platform !== "darwin" || app.requestSingleInstanceLock());
+if (!mcpMode && !ownsUi) app.quit();
+if (ownsUi) {
+  app.on("second-instance", showWindow);
+  app.on("activate", showWindow);
+}
+if (mcpMode || ownsUi) app.whenReady().then(() => {
+  const profile = app.getPath("userData");
+  const mcpEnabled = () => readMcpEnabled(profile);
+  if (mcpMode && !mcpEnabled()) {
+    console.error(MCP_DISABLED);
+    app.exit(1);
+    return;
+  }
   const readonly = mcpMode && process.argv.includes("--read-only");
-  database = new DittoDatabase(path.join(app.getPath("userData"), "ditto.sqlite"), readonly);
+  database = new DittoDatabase(path.join(profile, "ditto.sqlite"), readonly);
   const service = new DittoService(database);
   if (mcpMode) {
+    if (process.platform === "darwin") {
+      app.on("activate", () => {
+        const args = app.isPackaged ? [] : [app.getAppPath()];
+        if (app.commandLine.hasSwitch("user-data-dir")) args.push("--user-data-dir=" + profile);
+        // Launch Services grants foreground activation to the new GUI instance.
+        const bundle = path.resolve(path.dirname(process.execPath), "../..");
+        const child = spawn("/usr/bin/open", ["-n", "-a", bundle, "--args", ...args], { stdio: "ignore" });
+        child.on("error", error => console.error("Kunde inte öppna Ditto:", error));
+        child.unref();
+      });
+    }
     const info = getAppInfo();
-    const server = startMcp(service, info.version + "+" + info.buildNumber, readonly);
+    const server = startMcp(service, info.version + "+" + info.buildNumber, readonly, mcpEnabled);
     const stop = () => { void server.close().finally(() => app.quit()); };
     process.stdin.once("end", stop);
     process.once("SIGTERM", stop);
@@ -256,12 +295,10 @@ app.whenReady().then(() => {
   }, 500);
   app.once("before-quit", () => { isQuitting = true; clearInterval(timer); });
   registerIpc(service);
-  if (process.platform === "darwin") app.dock.hide();
   createWindow();
   createTray();
   globalShortcut.register("Alt+Space", showWindow);
 }).catch(error => { console.error(error); app.exit(1); });
 
-app.on("activate", showWindow);
 app.on("window-all-closed", () => { /* Ditto fortsätter i Menu Bar/System Tray. */ });
 app.on("will-quit", () => { database?.close(); if (!mcpMode) globalShortcut.unregisterAll(); });

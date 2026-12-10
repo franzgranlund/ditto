@@ -79,6 +79,8 @@ export interface AppInfo {
 }
 
 export interface DittoApi {
+  getMcpEnabled(): Promise<boolean>;
+  setMcpEnabled(enabled: boolean): Promise<void>;
   getAppInfo(): Promise<AppInfo>;
   listNotes(search?: string, scope?: SearchScope, status?: SearchStatus, exact?: boolean): Promise<Note[]>;
   listPeople(scope: SearchScope): Promise<string[]>;

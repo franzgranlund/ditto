@@ -3,6 +3,8 @@ import { contextBridge, ipcRenderer } from "electron";
 
 contextBridge.exposeInMainWorld("ditto", {
   getAppInfo: () => ipcRenderer.invoke("app:get-info"),
+  getMcpEnabled: () => ipcRenderer.invoke("mcp:get-enabled"),
+  setMcpEnabled: (enabled: boolean) => ipcRenderer.invoke("mcp:set-enabled", enabled),
   listNotes: (search?: string, scope?: string, status?: string, exact?: boolean) => ipcRenderer.invoke("ditto_list_notes", {search,scope,status,exact}),
   listPeople: (scope: string) => ipcRenderer.invoke("notes:people", scope),
   listSections: () => ipcRenderer.invoke("ditto_list_sections", {}),
